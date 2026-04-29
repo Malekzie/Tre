@@ -62,3 +62,9 @@ test-data
 
 .run
 .full-review
+
+# Docs
+docs/plans/
+
+# Playwright
+.playwright-mcp
