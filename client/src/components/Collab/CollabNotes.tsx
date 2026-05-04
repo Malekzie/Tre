@@ -48,6 +48,13 @@ interface NoteAuthor {
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif"
 
+// All markdown links open in a new tab.
+const MD_COMPONENTS = {
+  a: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a {...props} target="_blank" rel="noopener noreferrer" />
+  ),
+}
+
 // ── Website Thumbnail (fetches OG image) ────────────────────────────────────
 const ogCache = {}
 
@@ -564,7 +571,7 @@ function NoteFormModal({ onClose, onSubmit, onDeleteFile, onAddCategory, existin
                 maxHeight: 360,
               }}>
                 {content.trim()
-                  ? <Markdown remarkPlugins={[remarkGfm, remarkBreaks]}>{content}</Markdown>
+                  ? <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={MD_COMPONENTS}>{content}</Markdown>
                   : <span style={{ color: 'var(--text-faint)' }}>{t('collab.notes.contentPlaceholder')}</span>
                 }
               </div>
@@ -982,7 +989,7 @@ function NoteCard({ note, currentUser, canEdit, onUpdate, onDelete, onEdit, onVi
                 maxHeight: '4.5em', overflow: 'hidden',
                 wordBreak: 'break-word', fontFamily: FONT,
               }}>
-                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]}>{note.content}</Markdown>
+                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={MD_COMPONENTS}>{note.content}</Markdown>
               </div>
             )}
           </div>
@@ -1506,7 +1513,7 @@ export default function CollabNotes({ tripId, currentUser }: CollabNotesProps) {
               </div>
             </div>
             <div className="collab-note-md-full" style={{ padding: '16px 20px', overflowY: 'auto', fontSize: 14, color: 'var(--text-primary)', lineHeight: 1.7 }}>
-              <Markdown remarkPlugins={[remarkGfm, remarkBreaks]}>{viewingNote.content || ''}</Markdown>
+              <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={MD_COMPONENTS}>{viewingNote.content || ''}</Markdown>
               {(viewingNote.attachments || []).length > 0 && (
                 <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border-primary)' }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>{t('files.title')}</div>

@@ -477,12 +477,20 @@ export const collabApi = {
   createPoll: (tripId: number | string, data: Record<string, unknown>) => apiClient.post(`/trips/${tripId}/collab/polls`, data).then(r => r.data),
   votePoll: (tripId: number | string, id: number, optionIndex: number) => apiClient.post(`/trips/${tripId}/collab/polls/${id}/vote`, { option_index: optionIndex }).then(r => r.data),
   closePoll: (tripId: number | string, id: number) => apiClient.put(`/trips/${tripId}/collab/polls/${id}/close`).then(r => r.data),
+  updatePoll: (tripId: number | string, id: number, data: Record<string, unknown>) => apiClient.put(`/trips/${tripId}/collab/polls/${id}`, data).then(r => r.data),
   deletePoll: (tripId: number | string, id: number) => apiClient.delete(`/trips/${tripId}/collab/polls/${id}`).then(r => r.data),
   getMessages: (tripId: number | string, before?: string) => apiClient.get(`/trips/${tripId}/collab/messages${before ? `?before=${before}` : ''}`).then(r => r.data),
   sendMessage: (tripId: number | string, data: Record<string, unknown>) => apiClient.post(`/trips/${tripId}/collab/messages`, data).then(r => r.data),
   deleteMessage: (tripId: number | string, id: number) => apiClient.delete(`/trips/${tripId}/collab/messages/${id}`).then(r => r.data),
   reactMessage: (tripId: number | string, id: number, emoji: string) => apiClient.post(`/trips/${tripId}/collab/messages/${id}/react`, { emoji }).then(r => r.data),
   linkPreview: (tripId: number | string, url: string) => apiClient.get(`/trips/${tripId}/collab/link-preview?url=${encodeURIComponent(url)}`).then(r => r.data),
+  // ── Stash ──
+  getStash: (tripId: number | string) => apiClient.get(`/trips/${tripId}/collab/stash`).then(r => r.data),
+  createStashItem: (tripId: number | string, url: string) => apiClient.post(`/trips/${tripId}/collab/stash`, { url }).then(r => r.data),
+  updateStashItem: (tripId: number | string, id: number, data: { status?: 'open' | 'archived' }) => apiClient.put(`/trips/${tripId}/collab/stash/${id}`, data).then(r => r.data),
+  deleteStashItem: (tripId: number | string, id: number) => apiClient.delete(`/trips/${tripId}/collab/stash/${id}`).then(r => r.data),
+  reactStash: (tripId: number | string, id: number, emoji: string) => apiClient.post(`/trips/${tripId}/collab/stash/${id}/react`, { emoji }).then(r => r.data),
+  promoteStash: (tripId: number | string, id: number, kind: 'place' | 'lodging' | 'note') => apiClient.post(`/trips/${tripId}/collab/stash/${id}/promote`, { kind }).then(r => r.data),
 }
 
 export const backupApi = {

@@ -106,6 +106,29 @@ export default function App() {
   const { loadSettings } = useSettingsStore()
   const { loadAddons } = useAddonStore()
 
+  // Force external links to open in a new tab so navigating away never
+  // unmounts the SPA. Internal navigation (same origin, hash, mailto, tel)
+  // is left to the browser / React Router.
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0) return
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = (e.target as HTMLElement | null)?.closest?.('a') as HTMLAnchorElement | null
+      if (!a) return
+      if (a.target) return
+      const href = a.getAttribute('href')
+      if (!href) return
+      if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) return
+      let url: URL
+      try { url = new URL(href, window.location.href) } catch { return }
+      if (url.origin === window.location.origin) return
+      e.preventDefault()
+      window.open(url.href, '_blank', 'noopener,noreferrer')
+    }
+    document.addEventListener('click', handler)
+    return () => document.removeEventListener('click', handler)
+  }, [])
+
   useEffect(() => {
     if (!location.pathname.startsWith('/shared/') && !location.pathname.startsWith('/public/') && !location.pathname.startsWith('/login')) {
       // If the persist snapshot already has an authenticated user, validate

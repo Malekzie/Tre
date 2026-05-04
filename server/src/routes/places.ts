@@ -53,7 +53,10 @@ router.post('/', authenticate, requireTripAccess, validateStringLengths({ name: 
 
   const place = createPlace(tripId, req.body);
   res.status(201).json({ place });
-  broadcast(tripId, 'place:created', { place }, req.headers['x-socket-id'] as string);
+  // Broadcast to everyone (including originator) so cross-feature creates
+  // (e.g. saving from chat) update the place pool without a refresh.
+  // Client handlers de-dupe by id.
+  broadcast(tripId, 'place:created', { place });
   try { onPlaceCreated(Number(tripId), place.id); } catch {}
 });
 

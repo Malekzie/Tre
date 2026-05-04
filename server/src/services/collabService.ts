@@ -302,6 +302,43 @@ export function closePoll(tripId: string | number, pollId: string | number): Ret
   return getPollWithVotes(pollId);
 }
 
+export function updatePoll(
+  tripId: string | number,
+  pollId: string | number,
+  data: { question?: string; options?: unknown[]; multiple?: boolean; multiple_choice?: boolean; deadline?: string | null }
+): { error?: string; poll?: ReturnType<typeof getPollWithVotes> } {
+  const poll = db.prepare('SELECT * FROM collab_polls WHERE id = ? AND trip_id = ?').get(pollId, tripId) as CollabPoll | undefined;
+  if (!poll) return { error: 'not_found' };
+  if (poll.closed) return { error: 'closed' };
+
+  // If options are being changed, refuse when votes exist
+  if (data.options !== undefined) {
+    const newOptions = JSON.stringify(data.options);
+    if (newOptions !== poll.options) {
+      const voteCount = db.prepare('SELECT COUNT(*) as n FROM collab_poll_votes WHERE poll_id = ?').get(pollId) as { n: number };
+      if (voteCount.n > 0) return { error: 'has_votes' };
+    }
+  }
+
+  const fields: string[] = [];
+  const values: unknown[] = [];
+
+  if (data.question !== undefined) { fields.push('question = ?'); values.push(data.question); }
+  if (data.options !== undefined) { fields.push('options = ?'); values.push(JSON.stringify(data.options)); }
+  if (data.multiple !== undefined || data.multiple_choice !== undefined) {
+    fields.push('multiple = ?');
+    values.push((data.multiple ?? data.multiple_choice) ? 1 : 0);
+  }
+  if (data.deadline !== undefined) { fields.push('deadline = ?'); values.push(data.deadline); }
+
+  if (fields.length === 0) return { poll: getPollWithVotes(pollId) };
+
+  values.push(pollId);
+  db.prepare(`UPDATE collab_polls SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+
+  return { poll: getPollWithVotes(pollId) };
+}
+
 export function deletePoll(tripId: string | number, pollId: string | number): boolean {
   const poll = db.prepare('SELECT id FROM collab_polls WHERE id = ? AND trip_id = ?').get(pollId, tripId);
   if (!poll) return false;

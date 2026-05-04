@@ -1752,6 +1752,8 @@ const en: Record<string, string | { name: string; category: string }[]> = {
   'collab.tabs.chat': 'Chat',
   'collab.tabs.notes': 'Notes',
   'collab.tabs.polls': 'Polls',
+  'collab.tabs.stash': 'Stash',
+  'collab.stash.title': 'Stash',
   'collab.whatsNext.title': "What's Next",
   'collab.whatsNext.today': 'Today',
   'collab.whatsNext.tomorrow': 'Tomorrow',
@@ -1817,6 +1819,8 @@ const en: Record<string, string | { name: string; category: string }[]> = {
   'collab.polls.options': 'Options',
   'collab.polls.delete': 'Delete',
   'collab.polls.closedSection': 'Closed',
+  'collab.polls.edit': 'Edit poll',
+  'collab.polls.save': 'Save',
 
   // Permissions
   'admin.tabs.permissions': 'Permissions',

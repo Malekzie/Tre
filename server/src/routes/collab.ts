@@ -23,6 +23,7 @@ import {
   createPoll,
   votePoll,
   closePoll,
+  updatePoll,
   deletePoll,
   listMessages,
   createMessage,
@@ -30,6 +31,7 @@ import {
   addOrRemoveReaction,
   fetchLinkPreview,
 } from '../services/collabService';
+import * as stashService from '../services/collabStashService';
 
 const MAX_NOTE_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
 const filesDir = path.join(__dirname, '../../uploads/files');
@@ -80,7 +82,10 @@ router.post('/notes', authenticate, (req: Request, res: Response) => {
 
   const formatted = createNote(tripId, authReq.user.id, { title, content, category, color, website });
   res.status(201).json({ note: formatted });
-  broadcast(tripId, 'collab:note:created', { note: formatted }, req.headers['x-socket-id'] as string);
+  // Broadcast to everyone (including originator) so cross-feature creates
+  // (e.g. saving from chat) update the Notes panel without a refresh.
+  // Client handlers de-dupe by id.
+  broadcast(tripId, 'collab:note:created', { note: formatted });
 
   import('../services/notificationService').then(({ send }) => {
     const tripInfo = db.prepare('SELECT title FROM trips WHERE id = ?').get(tripId) as { title: string } | undefined;
@@ -200,6 +205,31 @@ router.post('/polls/:id/vote', authenticate, (req: Request, res: Response) => {
   broadcast(tripId, 'collab:poll:voted', { poll: result.poll }, req.headers['x-socket-id'] as string);
 });
 
+router.put('/polls/:id', authenticate, (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId, id } = req.params;
+  const { question, options, multiple, multiple_choice, deadline } = req.body;
+  const access = verifyTripAccess(tripId, authReq.user.id);
+  if (!access) return res.status(404).json({ error: 'Trip not found' });
+  if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
+    return res.status(403).json({ error: 'No permission' });
+
+  if (question !== undefined && !String(question).trim()) {
+    return res.status(400).json({ error: 'Question cannot be empty' });
+  }
+  if (options !== undefined && (!Array.isArray(options) || options.length < 2)) {
+    return res.status(400).json({ error: 'At least 2 options are required' });
+  }
+
+  const result = updatePoll(tripId, id, { question, options, multiple, multiple_choice, deadline });
+  if (result.error === 'not_found') return res.status(404).json({ error: 'Poll not found' });
+  if (result.error === 'closed') return res.status(400).json({ error: 'Poll is closed' });
+  if (result.error === 'has_votes') return res.status(409).json({ error: 'Cannot change options after votes have been cast. Delete and recreate the poll instead.' });
+
+  res.json({ poll: result.poll });
+  broadcast(tripId, 'collab:poll:updated', { poll: result.poll }, req.headers['x-socket-id'] as string);
+});
+
 router.put('/polls/:id/close', authenticate, (req: Request, res: Response) => {
   const authReq = req as AuthRequest;
   const { tripId, id } = req.params;
@@ -227,6 +257,103 @@ router.delete('/polls/:id', authenticate, (req: Request, res: Response) => {
 
   res.json({ success: true });
   broadcast(tripId, 'collab:poll:deleted', { pollId: Number(id) }, req.headers['x-socket-id'] as string);
+});
+
+/* ------------------------------------------------------------------ */
+/*  Stash — shared link shortlist                                      */
+/* ------------------------------------------------------------------ */
+
+router.get('/stash', authenticate, (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId } = req.params;
+  if (!verifyTripAccess(tripId, authReq.user.id)) return res.status(404).json({ error: 'Trip not found' });
+  res.json({ items: stashService.listStash(tripId) });
+});
+
+router.post('/stash', authenticate, async (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId } = req.params;
+  const { url } = req.body;
+  const access = verifyTripAccess(tripId, authReq.user.id);
+  if (!access) return res.status(404).json({ error: 'Trip not found' });
+  if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
+    return res.status(403).json({ error: 'No permission' });
+  if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url is required' });
+  try { new URL(url); } catch { return res.status(400).json({ error: 'invalid url' }); }
+
+  const item = await stashService.createStashItem(tripId, authReq.user.id, url);
+  res.status(201).json({ item });
+  // Broadcast to everyone (including originator) so other open tabs / cross-feature creators see it instantly.
+  broadcast(tripId, 'collab:stash:created', { item });
+});
+
+router.put('/stash/:id', authenticate, (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId, id } = req.params;
+  const { status } = req.body;
+  const access = verifyTripAccess(tripId, authReq.user.id);
+  if (!access) return res.status(404).json({ error: 'Trip not found' });
+  if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
+    return res.status(403).json({ error: 'No permission' });
+
+  if (!status || !['open', 'archived'].includes(status)) {
+    return res.status(400).json({ error: 'status must be open or archived' });
+  }
+  const updated = stashService.updateStashStatus(tripId, id, status as 'open' | 'archived');
+  if (!updated) return res.status(404).json({ error: 'Stash item not found' });
+
+  res.json({ item: updated });
+  broadcast(tripId, 'collab:stash:updated', { item: updated });
+});
+
+router.delete('/stash/:id', authenticate, (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId, id } = req.params;
+  const access = verifyTripAccess(tripId, authReq.user.id);
+  if (!access) return res.status(404).json({ error: 'Trip not found' });
+  if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
+    return res.status(403).json({ error: 'No permission' });
+
+  if (!stashService.deleteStashItem(tripId, id)) return res.status(404).json({ error: 'Stash item not found' });
+  res.json({ success: true });
+  broadcast(tripId, 'collab:stash:deleted', { stashId: Number(id) });
+});
+
+router.post('/stash/:id/react', authenticate, (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId, id } = req.params;
+  const { emoji } = req.body;
+  const access = verifyTripAccess(tripId, authReq.user.id);
+  if (!access) return res.status(404).json({ error: 'Trip not found' });
+  if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
+    return res.status(403).json({ error: 'No permission' });
+
+  const ALLOWED = ['👍', '👎', '🤔'];
+  if (!emoji || !ALLOWED.includes(emoji)) return res.status(400).json({ error: 'emoji must be one of ' + ALLOWED.join(' ') });
+
+  const updated = stashService.toggleStashReaction(tripId, id, authReq.user.id, emoji);
+  if (!updated) return res.status(404).json({ error: 'Stash item not found' });
+  res.json({ item: updated });
+  broadcast(tripId, 'collab:stash:updated', { item: updated });
+});
+
+router.post('/stash/:id/promote', authenticate, (req: Request, res: Response) => {
+  const authReq = req as AuthRequest;
+  const { tripId, id } = req.params;
+  const { kind } = req.body;
+  const access = verifyTripAccess(tripId, authReq.user.id);
+  if (!access) return res.status(404).json({ error: 'Trip not found' });
+  if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
+    return res.status(403).json({ error: 'No permission' });
+
+  if (!['place', 'lodging', 'note'].includes(kind)) return res.status(400).json({ error: 'kind must be place, lodging, or note' });
+
+  const result = stashService.promoteStashItem(tripId, id, authReq.user.id, kind as 'place' | 'lodging' | 'note');
+  if (result.error === 'not_found') return res.status(404).json({ error: 'Stash item not found' });
+  if (result.error === 'already_handled') return res.status(409).json({ error: 'Item already promoted or archived' });
+
+  res.json({ item: result.item, promoted_to: result.promoted_to, promoted_id: result.promoted_id });
+  broadcast(tripId, 'collab:stash:updated', { item: result.item });
 });
 
 /* ------------------------------------------------------------------ */

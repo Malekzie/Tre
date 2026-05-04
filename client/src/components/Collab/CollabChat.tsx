@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import ReactDOM from 'react-dom'
-import { ArrowUp, Trash2, Reply, ChevronUp, MessageCircle, Smile, X } from 'lucide-react'
+import { ArrowUp, Trash2, Reply, ChevronUp, MessageCircle, Smile, X, Plus } from 'lucide-react'
 import { collabApi } from '../../api/client'
+import { useToast } from '../shared/Toast'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useCanDo } from '../../store/permissionsStore'
 import { useTripStore } from '../../store/tripStore'
@@ -213,22 +214,59 @@ function ReactionMenu({ x, y, onReact, onClose }: ReactionMenuProps) {
   )
 }
 
+/* ── Stash pill — used inline when a URL has been added to the trip's stash ── */
+interface StashPillProps {
+  stashId: number
+  own?: boolean
+}
+
+function StashPill({ stashId, own }: StashPillProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new CustomEvent('trek:stash-focus', { detail: { stashId } }))}
+      title="Open in Stash"
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 4,
+        padding: '2px 9px', borderRadius: 99,
+        border: 'none', cursor: 'pointer',
+        background: own ? 'rgba(255,255,255,0.15)' : 'rgba(16,185,129,0.15)',
+        color: own ? '#fff' : '#10b981',
+        fontSize: 11, fontWeight: 700, fontFamily: 'inherit',
+        verticalAlign: 'middle',
+      }}
+    >
+      📎 <span>In Stash</span>
+    </button>
+  )
+}
+
 /* ── Message Text with clickable URLs ── */
 interface MessageTextProps {
   text: string
+  stashedUrls?: Map<string, number>
+  own?: boolean
 }
 
-function MessageText({ text }: MessageTextProps) {
+function MessageText({ text, stashedUrls, own }: MessageTextProps) {
   const parts = text.split(URL_REGEX)
   const urls = text.match(URL_REGEX) || []
-  const result = []
+  const result: React.ReactNode[] = []
   parts.forEach((part, i) => {
     if (part) result.push(part)
-    if (urls[i]) result.push(
-      <a key={i} href={urls[i]} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 2, opacity: 0.85 }}>
-        {urls[i]}
-      </a>
-    )
+    const u = urls[i]
+    if (u) {
+      const stashedId = stashedUrls?.get(u)
+      if (stashedId) {
+        result.push(<StashPill key={i} stashId={stashedId} own={own} />)
+      } else {
+        result.push(
+          <a key={i} href={u} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 2, opacity: 0.85 }}>
+            {u}
+          </a>
+        )
+      }
+    }
   })
   return <>{result}</>
 }
@@ -242,11 +280,15 @@ interface LinkPreviewProps {
   tripId: number
   own: boolean
   onLoad: (() => void) | undefined
+  isStashed?: boolean
 }
 
-function LinkPreview({ url, tripId, own, onLoad }: LinkPreviewProps) {
+function LinkPreview({ url, tripId, own, onLoad, isStashed }: LinkPreviewProps) {
   const [data, setData] = useState(previewCache[url] || null)
   const [loading, setLoading] = useState(!previewCache[url])
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const toast = useToast()
 
   useEffect(() => {
     if (previewCache[url]) return
@@ -258,42 +300,102 @@ function LinkPreview({ url, tripId, own, onLoad }: LinkPreviewProps) {
     }).catch(() => setLoading(false))
   }, [url, tripId])
 
-  if (loading || !data || (!data.title && !data.description && !data.image)) return null
+  // Early returns must come AFTER all hooks above to keep hook order stable
+  // across renders.
+  if (isStashed) return null
+  if (loading) return null
 
   const domain = (() => { try { return new URL(url).hostname.replace('www.', '') } catch { return '' } })()
+  const hasRichMeta = !!(data?.title || data?.description || data?.image)
+
+  // Fallback title: try to extract a slug from the URL path (e.g. ".../Georgian-Court-Hotel-..." → "Georgian Court Hotel")
+  const fallbackTitle = (() => {
+    try {
+      const u = new URL(url)
+      const seg = u.pathname.split('/').filter(Boolean).pop() || ''
+      const cleaned = decodeURIComponent(seg).replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim()
+      if (cleaned.length > 4 && cleaned.length < 80) return cleaned
+    } catch { /* ignore */ }
+    return domain || 'Saved link'
+  })()
+
+  const title = data?.title || fallbackTitle
+
+  const stash = async () => {
+    setSaving(true)
+    try {
+      await collabApi.createStashItem(tripId, url)
+      setSaved(true)
+      toast.success('Saved to stash')
+    } catch {
+      toast.error('Failed to save')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const cardStyle: React.CSSProperties = {
+    display: 'block', textDecoration: 'none', marginTop: 6, borderRadius: 12, overflow: 'hidden',
+    border: own ? '1px solid rgba(255,255,255,0.15)' : '1px solid var(--border-faint)',
+    background: own ? 'rgba(255,255,255,0.1)' : 'var(--bg-secondary)',
+    maxWidth: 280, position: 'relative',
+  }
 
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" style={{
-      display: 'block', textDecoration: 'none', marginTop: 6, borderRadius: 12, overflow: 'hidden',
-      border: own ? '1px solid rgba(255,255,255,0.15)' : '1px solid var(--border-faint)',
-      background: own ? 'rgba(255,255,255,0.1)' : 'var(--bg-secondary)',
-      maxWidth: 280, transition: 'opacity 0.15s',
-    }}
-      onMouseEnter={e => e.currentTarget.style.opacity = '0.85'}
-      onMouseLeave={e => e.currentTarget.style.opacity = '1'}
-    >
-      {data.image && (
-        <img src={data.image} alt="" style={{ width: '100%', height: 140, objectFit: 'cover', display: 'block' }}
-          onError={e => e.target.style.display = 'none'} />
-      )}
-      <div style={{ padding: '8px 10px' }}>
-        {domain && (
-          <div style={{ fontSize: 10, fontWeight: 600, color: own ? 'rgba(255,255,255,0.5)' : 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 2 }}>
-            {data.site_name || domain}
-          </div>
+    <div style={cardStyle}>
+      <a href={url} target="_blank" rel="noopener noreferrer" style={{
+        display: 'block', textDecoration: 'none', color: 'inherit',
+        transition: 'opacity 0.15s',
+      }}
+        onMouseEnter={e => e.currentTarget.style.opacity = '0.85'}
+        onMouseLeave={e => e.currentTarget.style.opacity = '1'}
+      >
+        {data?.image && (
+          <img src={data.image} alt="" style={{ width: '100%', height: 140, objectFit: 'cover', display: 'block' }}
+            onError={e => e.target.style.display = 'none'} />
         )}
-        {data.title && (
+        <div style={{ padding: '8px 10px' }}>
+          {domain && (
+            <div style={{ fontSize: 10, fontWeight: 600, color: own ? 'rgba(255,255,255,0.5)' : 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 2 }}>
+              {data?.site_name || domain}
+            </div>
+          )}
           <div style={{ fontSize: 12, fontWeight: 600, color: own ? '#fff' : 'var(--text-primary)', lineHeight: 1.3, marginBottom: 2, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {data.title}
+            {title}
           </div>
-        )}
-        {data.description && (
-          <div style={{ fontSize: 11, color: own ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {data.description}
-          </div>
-        )}
-      </div>
-    </a>
+          {data?.description ? (
+            <div style={{ fontSize: 11, color: own ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+              {data.description}
+            </div>
+          ) : !hasRichMeta && (
+            <div style={{ fontSize: 10, color: own ? 'rgba(255,255,255,0.5)' : 'var(--text-faint)', fontStyle: 'italic' }}>
+              No preview available — click Save to keep it
+            </div>
+          )}
+        </div>
+      </a>
+
+      {/* Stash button — single click adds to trip's link shortlist */}
+      <button
+        type="button"
+        disabled={saving || saved}
+        onClick={e => { e.preventDefault(); e.stopPropagation(); stash() }}
+        title={saved ? 'Already in stash' : 'Save to stash'}
+        style={{
+          position: 'absolute', top: 6, right: 6, zIndex: 2,
+          display: 'inline-flex', alignItems: 'center', gap: 3,
+          padding: '4px 9px', borderRadius: 99,
+          border: 'none', cursor: saving || saved ? 'default' : 'pointer',
+          background: saved ? 'rgba(16,185,129,0.92)' : (own ? 'rgba(0,0,0,0.55)' : 'var(--bg-card)'),
+          color: saved ? '#fff' : (own ? '#fff' : 'var(--text-primary)'),
+          fontSize: 10, fontWeight: 700, fontFamily: 'inherit',
+          boxShadow: '0 2px 6px rgba(0,0,0,0.15)',
+        }}
+      >
+        {saved ? <>✓ Stashed</> : <><Plus size={11} /> {saving ? '...' : 'Stash'}</>}
+      </button>
+
+    </div>
   )
 }
 
@@ -370,7 +472,48 @@ export default function CollabChat({ tripId, currentUser }: CollabChatProps) {
   const [showEmoji, setShowEmoji] = useState(false)
   const [reactMenu, setReactMenu] = useState(null) // { msgId, x, y }
   const [deletingIds, setDeletingIds] = useState(new Set())
+  // Map of stashed URLs → stash item id, used to render inline pills
+  // instead of link previews / linkified URLs.
+  const [stashedUrls, setStashedUrls] = useState<Map<string, number>>(new Map())
   const deleteTimersRef = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  // Initial fetch: which URLs are already in the stash?
+  useEffect(() => {
+    if (!tripId) return
+    let cancelled = false
+    collabApi.getStash(tripId).then(d => {
+      if (cancelled) return
+      const map = new Map<string, number>()
+      for (const item of (d?.items || [])) {
+        if (item?.url) map.set(item.url, item.id)
+      }
+      setStashedUrls(map)
+    }).catch(() => { /* feature off, no stash items */ })
+    return () => { cancelled = true }
+  }, [tripId])
+
+  // Keep stashedUrls in sync via WebSocket.
+  useEffect(() => {
+    const handler = (msg: { type: string; item?: { id: number; url: string }; stashId?: number }) => {
+      if (msg.type === 'collab:stash:created' && msg.item?.url) {
+        setStashedUrls(prev => {
+          if (prev.get(msg.item!.url) === msg.item!.id) return prev
+          const next = new Map(prev)
+          next.set(msg.item!.url, msg.item!.id)
+          return next
+        })
+      }
+      if (msg.type === 'collab:stash:deleted' && msg.stashId) {
+        setStashedUrls(prev => {
+          const next = new Map(prev)
+          for (const [url, id] of next) if (id === msg.stashId) next.delete(url)
+          return next
+        })
+      }
+    }
+    addListener(handler)
+    return () => removeListener(handler)
+  }, [])
 
   useEffect(() => {
     return () => { deleteTimersRef.current.forEach(clearTimeout) }
@@ -686,10 +829,12 @@ export default function CollabChat({ tripId, currentUser }: CollabChatProps) {
                             </div>
                           )}
                           {hasReply ? (
-                            <div style={{ padding: '0 10px 4px' }}><MessageText text={msg.text} /></div>
-                          ) : <MessageText text={msg.text} />}
+                            <div style={{ padding: '0 10px 4px' }}><MessageText text={msg.text} stashedUrls={stashedUrls} own={own} /></div>
+                          ) : <MessageText text={msg.text} stashedUrls={stashedUrls} own={own} />}
                           {(msg.text.match(URL_REGEX) || []).slice(0, 1).map(url => (
-                            <LinkPreview key={url} url={url} tripId={tripId} own={own} onLoad={() => { if (isAtBottom.current) setTimeout(() => scrollToBottom('smooth'), 50) }} />
+                            <LinkPreview key={url} url={url} tripId={tripId} own={own}
+                              isStashed={stashedUrls.has(url)}
+                              onLoad={() => { if (isAtBottom.current) setTimeout(() => scrollToBottom('smooth'), 50) }} />
                           ))}
                         </div>
                       )}

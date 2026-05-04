@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { Plus, Trash2, X, Check, BarChart3, Lock, Clock } from 'lucide-react'
+import { Plus, Trash2, X, Check, BarChart3, Lock, Clock, Pencil } from 'lucide-react'
 import { collabApi } from '../../api/client'
 import { addListener, removeListener } from '../../api/websocket'
 import { useTranslation } from '../../i18n'
@@ -15,8 +15,9 @@ interface PollVoter {
 }
 
 interface PollOption {
-  id: number
-  text: string
+  id?: number
+  label?: string
+  text?: string
   voters: PollVoter[]
 }
 
@@ -24,7 +25,9 @@ interface Poll {
   id: number
   question: string
   options: PollOption[]
-  multi_choice: boolean
+  multi_choice?: boolean
+  multiple_choice?: boolean
+  multiple?: boolean
   is_closed: boolean
   deadline: string | null
   created_by: number
@@ -54,18 +57,29 @@ function totalVotes(poll) {
   return (poll.options || []).reduce((s, o) => s + (o.voters?.length || 0), 0)
 }
 
-// ── Create Poll Modal ────────────────────────────────────────────────────────
-interface CreatePollModalProps {
+// ── Poll Form Modal (create + edit) ──────────────────────────────────────────
+interface PollFormModalProps {
   onClose: () => void
-  onCreate: (data: { question: string; options: string[]; multi_choice: boolean }) => Promise<void>
+  onSubmit: (data: { question: string; options: string[]; multiple_choice: boolean }) => Promise<void>
+  initialPoll?: Poll | null
   t: (key: string) => string
 }
 
-function CreatePollModal({ onClose, onCreate, t }: CreatePollModalProps) {
-  const [question, setQuestion] = useState('')
-  const [options, setOptions] = useState(['', ''])
-  const [multiChoice, setMultiChoice] = useState(false)
+function PollFormModal({ onClose, onSubmit, initialPoll, t }: PollFormModalProps) {
+  const isEdit = !!initialPoll
+  const initialOptions = initialPoll
+    ? (initialPoll.options || []).map(o => typeof o === 'string' ? o : (o.label || o.text || ''))
+    : ['', '']
+  const hasVotes = isEdit && totalVotes(initialPoll) > 0
+
+  const [question, setQuestion] = useState(initialPoll?.question || '')
+  const [options, setOptions] = useState(initialOptions)
+  const [multiChoice, setMultiChoice] = useState(!!(initialPoll?.multiple_choice || initialPoll?.multiple))
   const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+
+  const optionsLocked = isEdit && hasVotes
+  const optionsChanged = JSON.stringify(options.filter(o => o.trim())) !== JSON.stringify(initialOptions.filter(o => o.trim()))
 
   const addOption = () => setOptions(prev => [...prev, ''])
   const removeOption = (i) => setOptions(prev => prev.filter((_, j) => j !== i))
@@ -77,17 +91,29 @@ function CreatePollModal({ onClose, onCreate, t }: CreatePollModalProps) {
     e.preventDefault()
     if (!canSubmit) return
     setSubmitting(true)
+    setError('')
     try {
-      await onCreate({ question: question.trim(), options: options.filter(o => o.trim()), multiple_choice: multiChoice })
+      const cleanedOptions = options.filter(o => o.trim())
+      // In edit mode with votes, never send options field
+      const payload: { question: string; options?: string[]; multiple_choice: boolean } = {
+        question: question.trim(),
+        multiple_choice: multiChoice,
+      }
+      if (!optionsLocked) payload.options = cleanedOptions
+      await onSubmit(payload as { question: string; options: string[]; multiple_choice: boolean })
       onClose()
-    } catch {} finally { setSubmitting(false) }
+    } catch (err) {
+      setError(err?.response?.data?.error || 'Failed to save poll')
+    } finally { setSubmitting(false) }
   }
 
   return ReactDOM.createPortal(
     <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay-bg, rgba(0,0,0,0.35))', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16, fontFamily: FONT }} onClick={onClose}>
       <form style={{ background: 'var(--bg-card)', borderRadius: 16, width: '100%', maxWidth: 400, maxHeight: '90vh', overflow: 'auto', border: '1px solid var(--border-faint)' }} onClick={e => e.stopPropagation()} onSubmit={handleSubmit}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 12px', borderBottom: '1px solid var(--border-faint)' }}>
-          <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>{t('collab.polls.new')}</h3>
+          <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+            {isEdit ? (t('collab.polls.edit') || 'Edit poll') : t('collab.polls.new')}
+          </h3>
           <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-faint)', padding: 2, display: 'flex' }}><X size={16} /></button>
         </div>
         <div style={{ padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -99,21 +125,33 @@ function CreatePollModal({ onClose, onCreate, t }: CreatePollModalProps) {
 
           {/* Options */}
           <div>
-            <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>{t('collab.polls.options')}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+              <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('collab.polls.options')}</div>
+              {optionsLocked && (
+                <div style={{ fontSize: 9, color: 'var(--text-faint)', fontStyle: 'italic' }}>locked — votes cast</div>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, opacity: optionsLocked ? 0.5 : 1 }}>
               {options.map((opt, i) => (
                 <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <input value={opt} onChange={e => updateOption(i, e.target.value)} placeholder={`${t('collab.polls.option')} ${i + 1}`}
+                  <input value={opt} disabled={optionsLocked} onChange={e => updateOption(i, e.target.value)} placeholder={`${t('collab.polls.option')} ${i + 1}`}
                     style={{ flex: 1, border: '1px solid var(--border-primary)', borderRadius: 10, padding: '8px 12px', fontSize: 13, background: 'var(--bg-input)', color: 'var(--text-primary)', fontFamily: 'inherit', outline: 'none' }} />
-                  {options.length > 2 && (
+                  {!optionsLocked && options.length > 2 && (
                     <button type="button" onClick={() => removeOption(i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-faint)', display: 'flex', padding: 2 }}><X size={14} /></button>
                   )}
                 </div>
               ))}
-              <button type="button" onClick={addOption} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 12px', borderRadius: 10, border: '1px dashed var(--border-faint)', background: 'transparent', cursor: 'pointer', color: 'var(--text-faint)', fontSize: 12, fontFamily: FONT }}>
-                <Plus size={12} /> {t('collab.polls.addOption')}
-              </button>
+              {!optionsLocked && (
+                <button type="button" onClick={addOption} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 12px', borderRadius: 10, border: '1px dashed var(--border-faint)', background: 'transparent', cursor: 'pointer', color: 'var(--text-faint)', fontSize: 12, fontFamily: FONT }}>
+                  <Plus size={12} /> {t('collab.polls.addOption')}
+                </button>
+              )}
             </div>
+            {optionsLocked && optionsChanged && (
+              <div style={{ marginTop: 6, fontSize: 10, color: '#f59e0b' }}>
+                Delete and recreate the poll to change options.
+              </div>
+            )}
           </div>
 
           {/* Multi choice toggle */}
@@ -128,12 +166,16 @@ function CreatePollModal({ onClose, onCreate, t }: CreatePollModalProps) {
             <span style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: FONT }}>{t('collab.polls.multiChoice')}</span>
           </label>
 
+          {error && (
+            <div style={{ fontSize: 11, color: '#ef4444', padding: '6px 10px', background: '#ef44441a', borderRadius: 8 }}>{error}</div>
+          )}
+
           {/* Submit */}
           <button type="submit" disabled={!canSubmit} style={{
             width: '100%', borderRadius: 99, padding: '9px 14px', background: canSubmit ? 'var(--accent)' : 'var(--border-primary)',
             color: canSubmit ? 'var(--accent-text)' : 'var(--text-faint)', fontSize: 13, fontWeight: 600, border: 'none', cursor: canSubmit ? 'pointer' : 'default', fontFamily: FONT,
           }}>
-            {submitting ? '...' : t('collab.polls.create')}
+            {submitting ? '...' : isEdit ? (t('collab.polls.save') || 'Save') : t('collab.polls.create')}
           </button>
         </div>
       </form>
@@ -195,11 +237,12 @@ interface PollCardProps {
   canEdit: boolean
   onVote: (pollId: number, optionId: number) => Promise<void>
   onClose: (pollId: number) => Promise<void>
+  onEdit: (poll: Poll) => void
   onDelete: (pollId: number) => Promise<void>
   t: (key: string) => string
 }
 
-function PollCard({ poll, currentUser, canEdit, onVote, onClose, onDelete, t }: PollCardProps) {
+function PollCard({ poll, currentUser, canEdit, onVote, onClose, onEdit, onDelete, t }: PollCardProps) {
   const total = totalVotes(poll)
   const isClosed = poll.is_closed || isExpired(poll.deadline)
   const remaining = timeRemaining(poll.deadline)
@@ -243,6 +286,14 @@ function PollCard({ poll, currentUser, canEdit, onVote, onClose, onDelete, t }: 
         {/* Actions */}
         {canEdit && (
           <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+            {!isClosed && (
+              <button onClick={() => onEdit(poll)} title={t('collab.polls.edit') || 'Edit'}
+                style={{ padding: 4, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-faint)', display: 'flex', borderRadius: 6 }}
+                onMouseEnter={e => e.currentTarget.style.color = 'var(--text-primary)'}
+                onMouseLeave={e => e.currentTarget.style.color = 'var(--text-faint)'}>
+                <Pencil size={12} />
+              </button>
+            )}
             {!isClosed && (
               <button onClick={() => onClose(poll.id)} title={t('collab.polls.close')}
                 style={{ padding: 4, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-faint)', display: 'flex', borderRadius: 6 }}
@@ -348,6 +399,7 @@ export default function CollabPolls({ tripId, currentUser }: CollabPollsProps) {
   const [polls, setPolls] = useState([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
+  const [editingPoll, setEditingPoll] = useState<Poll | null>(null)
 
   useEffect(() => {
     collabApi.getPolls(tripId).then(data => {
@@ -367,6 +419,9 @@ export default function CollabPolls({ tripId, currentUser }: CollabPollsProps) {
       }
       if (msg.type === 'collab:poll:closed' && msg.poll) {
         setPolls(prev => prev.map(p => p.id === msg.poll.id ? { ...p, ...msg.poll, is_closed: true } : p))
+      }
+      if (msg.type === 'collab:poll:updated' && msg.poll) {
+        setPolls(prev => prev.map(p => p.id === msg.poll.id ? msg.poll : p))
       }
       if (msg.type === 'collab:poll:deleted') {
         const id = msg.pollId || msg.poll?.id
@@ -398,6 +453,13 @@ export default function CollabPolls({ tripId, currentUser }: CollabPollsProps) {
       setPolls(prev => prev.map(p => p.id === pollId ? { ...p, is_closed: true } : p))
     } catch {}
   }, [tripId])
+
+  const handleUpdate = useCallback(async (data) => {
+    if (!editingPoll) return
+    const result = await collabApi.updatePoll(tripId, editingPoll.id, data)
+    const updated = result.poll || result
+    setPolls(prev => prev.map(p => p.id === updated.id ? updated : p))
+  }, [tripId, editingPoll])
 
   const handleDelete = useCallback(async (pollId) => {
     try {
@@ -456,7 +518,7 @@ export default function CollabPolls({ tripId, currentUser }: CollabPollsProps) {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {activePolls.length > 0 && activePolls.map(poll => (
-              <PollCard key={poll.id} poll={poll} currentUser={currentUser} canEdit={canEdit} onVote={handleVote} onClose={handleClose} onDelete={handleDelete} t={t} />
+              <PollCard key={poll.id} poll={poll} currentUser={currentUser} canEdit={canEdit} onVote={handleVote} onClose={handleClose} onEdit={setEditingPoll} onDelete={handleDelete} t={t} />
             ))}
             {closedPolls.length > 0 && (
               <>
@@ -466,7 +528,7 @@ export default function CollabPolls({ tripId, currentUser }: CollabPollsProps) {
                   </div>
                 )}
                 {closedPolls.map(poll => (
-                  <PollCard key={poll.id} poll={poll} currentUser={currentUser} canEdit={canEdit} onVote={handleVote} onClose={handleClose} onDelete={handleDelete} t={t} />
+                  <PollCard key={poll.id} poll={poll} currentUser={currentUser} canEdit={canEdit} onVote={handleVote} onClose={handleClose} onEdit={setEditingPoll} onDelete={handleDelete} t={t} />
                 ))}
               </>
             )}
@@ -475,7 +537,10 @@ export default function CollabPolls({ tripId, currentUser }: CollabPollsProps) {
       </div>
 
       {/* Create Modal */}
-      {showForm && <CreatePollModal onClose={() => setShowForm(false)} onCreate={handleCreate} t={t} />}
+      {showForm && <PollFormModal onClose={() => setShowForm(false)} onSubmit={handleCreate} t={t} />}
+
+      {/* Edit Modal */}
+      {editingPoll && <PollFormModal onClose={() => setEditingPoll(null)} onSubmit={handleUpdate} initialPoll={editingPoll} t={t} />}
     </div>
   )
 }

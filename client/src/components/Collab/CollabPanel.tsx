@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useTranslation } from '../../i18n'
-import { MessageCircle, StickyNote, BarChart3, Sparkles } from 'lucide-react'
+import { MessageCircle, StickyNote, BarChart3, Sparkles, Bookmark } from 'lucide-react'
 import CollabChat from './CollabChat'
 import CollabNotes from './CollabNotes'
 import CollabPolls from './CollabPolls'
+import CollabStash from './CollabStash'
 import WhatsNextWidget from './WhatsNextWidget'
 
 function useIsDesktop(breakpoint = 1024) {
@@ -34,6 +35,7 @@ interface CollabFeatures {
   notes: boolean
   polls: boolean
   whatsnext: boolean
+  stash?: boolean
 }
 
 interface CollabPanelProps {
@@ -46,6 +48,7 @@ const ALL_TABS = [
   { id: 'chat', featureKey: 'chat' as const, labelKey: 'collab.tabs.chat', fallback: 'Chat', icon: MessageCircle },
   { id: 'notes', featureKey: 'notes' as const, labelKey: 'collab.tabs.notes', fallback: 'Notes', icon: StickyNote },
   { id: 'polls', featureKey: 'polls' as const, labelKey: 'collab.tabs.polls', fallback: 'Polls', icon: BarChart3 },
+  { id: 'stash', featureKey: 'stash' as const, labelKey: 'collab.tabs.stash', fallback: 'Stash', icon: Bookmark },
   { id: 'next', featureKey: 'whatsnext' as const, labelKey: 'collab.whatsNext.title', fallback: "What's Next", icon: Sparkles },
 ]
 
@@ -54,7 +57,7 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
   const { t } = useTranslation()
   const isDesktop = useIsDesktop()
 
-  const features = collabFeatures || { chat: true, notes: true, polls: true, whatsnext: true }
+  const features = collabFeatures || { chat: true, notes: true, polls: true, whatsnext: true, stash: true }
 
   const tabs = useMemo(() =>
     ALL_TABS.filter(tab => features[tab.featureKey]).map(tab => ({
@@ -72,12 +75,30 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
     }
   }, [tabs, mobileTab])
 
+  // Switch to Stash tab when a stash pill is clicked elsewhere (e.g. chat).
+  useEffect(() => {
+    const onFocus = () => {
+      if (features.stash) setMobileTab('stash')
+    }
+    window.addEventListener('trek:stash-focus', onFocus)
+    return () => window.removeEventListener('trek:stash-focus', onFocus)
+  }, [features.stash])
+
   const chatOn = features.chat
   const rightPanels = [
     features.notes && 'notes',
     features.polls && 'polls',
+    features.stash && 'stash',
     features.whatsnext && 'whatsnext',
   ].filter(Boolean) as string[]
+
+  const renderPanel = (p: string) => {
+    if (p === 'notes') return <CollabNotes tripId={tripId} currentUser={user} />
+    if (p === 'polls') return <CollabPolls tripId={tripId} currentUser={user} />
+    if (p === 'stash') return <CollabStash tripId={tripId} currentUser={user} />
+    if (p === 'whatsnext') return <WhatsNextWidget tripMembers={tripMembers} />
+    return null
+  }
 
   if (tabs.length === 0) return null
 
@@ -96,7 +117,7 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
     }
 
     if (chatOn) {
-      // Chat left (380px) + right panels
+      // Chat left (380px) + right panels (1–4 supported, 4 = 2x2 grid)
       return (
         <div style={{ height: '100%', display: 'flex', gap: 12, padding: 12, overflow: 'hidden', minHeight: 0 }}>
           <div style={{ ...card, flex: '0 0 380px' }}>
@@ -104,31 +125,29 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
           </div>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'hidden', minHeight: 0 }}>
             {rightPanels.length === 1 && (
-              <div style={{ ...card, flex: 1 }}>
-                {rightPanels[0] === 'notes' && <CollabNotes tripId={tripId} currentUser={user} />}
-                {rightPanels[0] === 'polls' && <CollabPolls tripId={tripId} currentUser={user} />}
-                {rightPanels[0] === 'whatsnext' && <WhatsNextWidget tripMembers={tripMembers} />}
-              </div>
+              <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[0])}</div>
             )}
             {rightPanels.length === 2 && rightPanels.map(p => (
-              <div key={p} style={{ ...card, flex: 1 }}>
-                {p === 'notes' && <CollabNotes tripId={tripId} currentUser={user} />}
-                {p === 'polls' && <CollabPolls tripId={tripId} currentUser={user} />}
-                {p === 'whatsnext' && <WhatsNextWidget tripMembers={tripMembers} />}
-              </div>
+              <div key={p} style={{ ...card, flex: 1 }}>{renderPanel(p)}</div>
             ))}
             {rightPanels.length === 3 && (
               <>
-                <div style={{ ...card, flex: 1 }}>
-                  <CollabNotes tripId={tripId} currentUser={user} />
+                <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[0])}</div>
+                <div style={{ flex: 1, display: 'flex', gap: 12, overflow: 'hidden', minHeight: 0 }}>
+                  <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[1])}</div>
+                  <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[2])}</div>
+                </div>
+              </>
+            )}
+            {rightPanels.length >= 4 && (
+              <>
+                <div style={{ flex: 1, display: 'flex', gap: 12, overflow: 'hidden', minHeight: 0 }}>
+                  <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[0])}</div>
+                  <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[1])}</div>
                 </div>
                 <div style={{ flex: 1, display: 'flex', gap: 12, overflow: 'hidden', minHeight: 0 }}>
-                  <div style={{ ...card, flex: 1 }}>
-                    <CollabPolls tripId={tripId} currentUser={user} />
-                  </div>
-                  <div style={{ ...card, flex: 1 }}>
-                    <WhatsNextWidget tripMembers={tripMembers} />
-                  </div>
+                  <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[2])}</div>
+                  <div style={{ ...card, flex: 1 }}>{renderPanel(rightPanels[3])}</div>
                 </div>
               </>
             )}
@@ -142,11 +161,7 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
     if (panels.length === 1) {
       return (
         <div style={{ height: '100%', display: 'flex', gap: 12, padding: 12, overflow: 'hidden', minHeight: 0 }}>
-          <div style={{ ...card, flex: 1 }}>
-            {panels[0] === 'notes' && <CollabNotes tripId={tripId} currentUser={user} />}
-            {panels[0] === 'polls' && <CollabPolls tripId={tripId} currentUser={user} />}
-            {panels[0] === 'whatsnext' && <WhatsNextWidget tripMembers={tripMembers} />}
-          </div>
+          <div style={{ ...card, flex: 1 }}>{renderPanel(panels[0])}</div>
         </div>
       )
     }
@@ -154,11 +169,7 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
     return (
       <div style={{ height: '100%', display: 'flex', gap: 12, padding: 12, overflow: 'hidden', minHeight: 0 }}>
         {panels.map(p => (
-          <div key={p} style={{ ...card, flex: 1 }}>
-            {p === 'notes' && <CollabNotes tripId={tripId} currentUser={user} />}
-            {p === 'polls' && <CollabPolls tripId={tripId} currentUser={user} />}
-            {p === 'whatsnext' && <WhatsNextWidget tripMembers={tripMembers} />}
-          </div>
+          <div key={p} style={{ ...card, flex: 1 }}>{renderPanel(p)}</div>
         ))}
       </div>
     )
@@ -192,6 +203,7 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
         {mobileTab === 'chat' && features.chat && <CollabChat tripId={tripId} currentUser={user} />}
         {mobileTab === 'notes' && features.notes && <CollabNotes tripId={tripId} currentUser={user} />}
         {mobileTab === 'polls' && features.polls && <CollabPolls tripId={tripId} currentUser={user} />}
+        {mobileTab === 'stash' && features.stash && <CollabStash tripId={tripId} currentUser={user} />}
         {mobileTab === 'next' && features.whatsnext && <WhatsNextWidget tripMembers={tripMembers} />}
       </div>
     </div>

@@ -390,6 +390,35 @@ function createTables(db: Database.Database): void {
       UNIQUE(poll_id, user_id, option_index)
     );
 
+    CREATE TABLE IF NOT EXISTS collab_stash_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      url TEXT NOT NULL,
+      title TEXT,
+      description TEXT,
+      image_url TEXT,
+      site_name TEXT,
+      domain TEXT,
+      kind TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      promoted_to TEXT,
+      promoted_id INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS collab_stash_reactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      stash_id INTEGER NOT NULL REFERENCES collab_stash_items(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      emoji TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(stash_id, user_id, emoji)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_collab_stash_trip ON collab_stash_items(trip_id, status);
+    CREATE INDEX IF NOT EXISTS idx_collab_stash_reactions_stash ON collab_stash_reactions(stash_id);
+
     CREATE TABLE IF NOT EXISTS collab_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
