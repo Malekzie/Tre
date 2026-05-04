@@ -4,7 +4,7 @@ import DOM from 'react-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import { Plus, Trash2, Pin, PinOff, Pencil, X, Check, StickyNote, Settings, ExternalLink, Maximize2, Loader2 } from 'lucide-react'
+import { Plus, Trash2, Pin, PinOff, Pencil, X, Check, StickyNote, Settings, ExternalLink, Maximize2, Loader2, Bold, Italic, List, Heading, Link as LinkIcon, Eye, Code } from 'lucide-react'
 import { collabApi } from '../../api/client'
 import { getAuthUrl } from '../../api/authUrl'
 import { openFile } from '../../utils/fileDownload'
@@ -176,6 +176,15 @@ const NOTE_COLORS = [
   { value: '#8b5cf6', label: 'Violet' },
 ]
 
+const DEFAULT_CATEGORIES: { name: string; color: string }[] = [
+  { name: 'General', color: '#6366f1' },
+  { name: 'Food', color: '#f59e0b' },
+  { name: 'Lodging', color: '#10b981' },
+  { name: 'Transport', color: '#3b82f6' },
+  { name: 'Activities', color: '#8b5cf6' },
+  { name: 'Costs', color: '#ef4444' },
+]
+
 const formatTimestamp = (ts, t, locale) => {
   if (!ts) return ''
   const d = new Date(ts.endsWith?.('Z') ? ts : ts + 'Z')
@@ -242,6 +251,7 @@ interface NoteFormModalProps {
   onClose: () => void
   onSubmit: (data: { title: string; content: string; category: string; website: string; files?: File[] }) => Promise<void>
   onDeleteFile?: (noteId: number, fileId: number) => Promise<void>
+  onAddCategory?: (name: string) => void
   existingCategories: string[]
   categoryColors: Record<string, string>
   getCategoryColor: (category: string) => string
@@ -250,12 +260,16 @@ interface NoteFormModalProps {
   t: (key: string) => string
 }
 
-function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, categoryColors, getCategoryColor, note, tripId, t }: NoteFormModalProps) {
+function NoteFormModal({ onClose, onSubmit, onDeleteFile, onAddCategory, existingCategories, categoryColors, getCategoryColor, note, tripId, t }: NoteFormModalProps) {
   const can = useCanDo()
   const tripObj = useTripStore((s) => s.trip)
   const canUploadFiles = can('file_upload', tripObj)
   const isEdit = !!note
-  const allCategories = [...new Set([...existingCategories, ...Object.keys(categoryColors || {})])].filter(Boolean)
+  const allCategories = [...new Set([
+    ...existingCategories,
+    ...Object.keys(categoryColors || {}),
+    ...DEFAULT_CATEGORIES.map(d => d.name),
+  ])].filter(Boolean)
 
   const [title, setTitle] = useState(note?.title || '')
   const [content, setContent] = useState(note?.content || '')
@@ -264,7 +278,54 @@ function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, ca
   const [pendingFiles, setPendingFiles] = useState([])
   const [existingAttachments, setExistingAttachments] = useState(note?.attachments || [])
   const [submitting, setSubmitting] = useState(false)
+  const [addingCat, setAddingCat] = useState(false)
+  const [newCatDraft, setNewCatDraft] = useState('')
+  const [contentTab, setContentTab] = useState<'edit' | 'preview'>('edit')
   const fileRef = useRef(null)
+  const contentRef = useRef<HTMLTextAreaElement>(null)
+  const newCatRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { if (addingCat) newCatRef.current?.focus() }, [addingCat])
+
+  const insertMarkdown = (before: string, after = '', placeholder = '') => {
+    const ta = contentRef.current
+    if (!ta) return
+    const start = ta.selectionStart
+    const end = ta.selectionEnd
+    const selected = content.slice(start, end) || placeholder
+    const next = content.slice(0, start) + before + selected + after + content.slice(end)
+    setContent(next)
+    requestAnimationFrame(() => {
+      ta.focus()
+      const cursor = start + before.length + selected.length
+      ta.setSelectionRange(cursor, cursor)
+    })
+  }
+
+  const insertLinePrefix = (prefix: string) => {
+    const ta = contentRef.current
+    if (!ta) return
+    const start = ta.selectionStart
+    const end = ta.selectionEnd
+    const lineStart = content.lastIndexOf('\n', start - 1) + 1
+    const next = content.slice(0, lineStart) + prefix + content.slice(lineStart)
+    setContent(next)
+    requestAnimationFrame(() => {
+      ta.focus()
+      ta.setSelectionRange(start + prefix.length, end + prefix.length)
+    })
+  }
+
+  const handleAddCategory = () => {
+    const name = newCatDraft.trim()
+    if (!name) { setAddingCat(false); return }
+    if (!allCategories.includes(name)) {
+      onAddCategory?.(name)
+    }
+    setCategory(name)
+    setNewCatDraft('')
+    setAddingCat(false)
+  }
 
   const finalCategory = category
 
@@ -416,36 +477,98 @@ function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, ca
           {/* Content */}
           <div>
             <div style={{
-              fontSize: 9,
-              fontWeight: 600,
-              color: 'var(--text-faint)',
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               marginBottom: 4,
-              fontFamily: FONT,
             }}>
-              {t('collab.notes.contentPlaceholder')}
+              <div style={{
+                fontSize: 9,
+                fontWeight: 600,
+                color: 'var(--text-faint)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                fontFamily: FONT,
+              }}>
+                {t('collab.notes.contentPlaceholder')}
+              </div>
+              <div style={{ display: 'flex', gap: 2 }}>
+                <button type="button" onClick={() => setContentTab('edit')} title="Edit"
+                  style={{ padding: '3px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 10, fontWeight: 600, fontFamily: FONT, background: contentTab === 'edit' ? 'var(--bg-tertiary)' : 'transparent', color: contentTab === 'edit' ? 'var(--text-primary)' : 'var(--text-faint)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <Code size={10} /> Edit
+                </button>
+                <button type="button" onClick={() => setContentTab('preview')} title="Preview"
+                  style={{ padding: '3px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 10, fontWeight: 600, fontFamily: FONT, background: contentTab === 'preview' ? 'var(--bg-tertiary)' : 'transparent', color: contentTab === 'preview' ? 'var(--text-primary)' : 'var(--text-faint)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <Eye size={10} /> Preview
+                </button>
+              </div>
             </div>
-            <textarea
-              value={content}
-              onChange={e => setContent(e.target.value)}
-              placeholder={t('collab.notes.contentPlaceholder')}
-              style={{
-                width: '100%',
+            {contentTab === 'edit' && (
+              <>
+                {/* Markdown toolbar */}
+                <div style={{
+                  display: 'flex', gap: 2, padding: '4px 6px',
+                  border: '1px solid var(--border-primary)',
+                  borderBottom: 'none',
+                  borderRadius: '10px 10px 0 0',
+                  background: 'var(--bg-secondary)',
+                }}>
+                  {[
+                    { icon: Bold, title: 'Bold', fn: () => insertMarkdown('**', '**', 'bold') },
+                    { icon: Italic, title: 'Italic', fn: () => insertMarkdown('*', '*', 'italic') },
+                    { icon: Heading, title: 'Heading', fn: () => insertLinePrefix('## ') },
+                    { icon: List, title: 'List', fn: () => insertLinePrefix('- ') },
+                    { icon: LinkIcon, title: 'Link', fn: () => insertMarkdown('[', '](url)', 'text') },
+                  ].map(({ icon: Icon, title, fn }) => (
+                    <button key={title} type="button" onClick={fn} title={title}
+                      style={{ padding: 4, borderRadius: 4, border: 'none', cursor: 'pointer', background: 'transparent', color: 'var(--text-muted)', display: 'flex' }}
+                      onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-tertiary)'; e.currentTarget.style.color = 'var(--text-primary)' }}
+                      onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}>
+                      <Icon size={12} />
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  ref={contentRef}
+                  value={content}
+                  onChange={e => setContent(e.target.value)}
+                  placeholder={t('collab.notes.contentPlaceholder')}
+                  style={{
+                    width: '100%',
+                    border: '1px solid var(--border-primary)',
+                    borderRadius: '0 0 10px 10px',
+                    padding: '8px 12px',
+                    fontSize: 13,
+                    background: 'var(--bg-input)',
+                    color: 'var(--text-primary)',
+                    fontFamily: 'inherit',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    resize: 'vertical',
+                    minHeight: 180,
+                    lineHeight: 1.5,
+                  }}
+                />
+              </>
+            )}
+            {contentTab === 'preview' && (
+              <div className="collab-note-md-full" style={{
+                minHeight: 180,
                 border: '1px solid var(--border-primary)',
                 borderRadius: 10,
                 padding: '8px 12px',
                 fontSize: 13,
                 background: 'var(--bg-input)',
                 color: 'var(--text-primary)',
-                fontFamily: 'inherit',
-                outline: 'none',
-                boxSizing: 'border-box',
-                resize: 'vertical',
-                minHeight: 180,
                 lineHeight: 1.5,
-              }}
-            />
+                fontFamily: FONT,
+                overflowY: 'auto',
+                maxHeight: 360,
+              }}>
+                {content.trim()
+                  ? <Markdown remarkPlugins={[remarkGfm, remarkBreaks]}>{content}</Markdown>
+                  : <span style={{ color: 'var(--text-faint)' }}>{t('collab.notes.contentPlaceholder')}</span>
+                }
+              </div>
+            )}
           </div>
 
           {/* Category pills */}
@@ -453,7 +576,7 @@ function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, ca
             <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6, fontFamily: FONT }}>
               {t('collab.notes.category')}
             </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {allCategories.map(cat => {
                 const c = getCategoryColor(cat)
                 const active = category === cat
@@ -464,6 +587,21 @@ function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, ca
                   </button>
                 )
               })}
+              {addingCat ? (
+                <input ref={newCatRef} value={newCatDraft} onChange={e => setNewCatDraft(e.target.value)}
+                  onBlur={handleAddCategory}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') { e.preventDefault(); handleAddCategory() }
+                    if (e.key === 'Escape') { setNewCatDraft(''); setAddingCat(false) }
+                  }}
+                  placeholder="New…"
+                  style={{ padding: '4px 10px', borderRadius: 99, border: '1px solid var(--border-primary)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: 11, fontWeight: 600, fontFamily: FONT, outline: 'none', width: 90 }} />
+              ) : (
+                <button type="button" onClick={() => setAddingCat(true)} title="Add category"
+                  style={{ padding: '4px 10px', borderRadius: 99, border: '1px dashed var(--border-faint)', background: 'transparent', color: 'var(--text-faint)', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <Plus size={11} /> Add
+                </button>
+              )}
             </div>
           </div>
 
@@ -922,12 +1060,29 @@ export default function CollabNotes({ tripId, currentUser }: CollabNotesProps) {
 
   // Empty categories (no notes yet) stored in localStorage
   const [emptyCategories, setEmptyCategories] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(`collab-cats-${tripId}`)) || {} } catch { return {} }
+    try {
+      const stored = JSON.parse(localStorage.getItem(`collab-cats-${tripId}`))
+      if (stored && Object.keys(stored).length > 0) return stored
+    } catch {}
+    // Seed defaults on first use
+    const seed = {}
+    for (const d of DEFAULT_CATEGORIES) seed[d.name] = d.color
+    return seed
   })
   const saveEmptyCategories = (map) => {
     setEmptyCategories(map)
     localStorage.setItem(`collab-cats-${tripId}`, JSON.stringify(map))
   }
+
+  const handleAddCategoryInline = useCallback((name: string) => {
+    setEmptyCategories(prev => {
+      if (prev[name]) return prev
+      const nextColor = NOTE_COLORS[Object.keys(prev).length % NOTE_COLORS.length].value
+      const updated = { ...prev, [name]: nextColor }
+      localStorage.setItem(`collab-cats-${tripId}`, JSON.stringify(updated))
+      return updated
+    })
+  }, [tripId])
 
   // Category colors: from notes first, then from empty categories
   const categoryColors = useMemo(() => {
@@ -1399,6 +1554,7 @@ export default function CollabNotes({ tripId, currentUser }: CollabNotesProps) {
           tripId={tripId}
           onClose={() => setShowNewModal(false)}
           onSubmit={handleCreateNote}
+          onAddCategory={handleAddCategoryInline}
           existingCategories={categories}
           categoryColors={categoryColors}
           getCategoryColor={getCategoryColor}
@@ -1414,6 +1570,7 @@ export default function CollabNotes({ tripId, currentUser }: CollabNotesProps) {
           onClose={() => setEditingNote(null)}
           onSubmit={handleEditSubmit}
           onDeleteFile={handleDeleteNoteFile}
+          onAddCategory={handleAddCategoryInline}
           existingCategories={categories}
           categoryColors={categoryColors}
           getCategoryColor={getCategoryColor}

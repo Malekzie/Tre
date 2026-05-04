@@ -68,3 +68,4 @@ docs/plans/
 
 # Playwright
 .playwright-mcp
+.docker-test/
