@@ -65,7 +65,14 @@ test-data
 
 # Docs
 docs/plans/
+docs/superpowers/
+.superpowers
 
 # Playwright
 .playwright-mcp
 .docker-test/
+
+# GitNexus
+.gitnexus
+AGENTS.md
+CLAUDE.md
