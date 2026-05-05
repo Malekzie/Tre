@@ -704,4 +704,41 @@ describe('CollabChat', () => {
       { timeout: 3000 }
     );
   });
+
+  describe('URL wrapping', () => {
+    it('FE-COMP-CHAT-037: long unbroken URL does not overflow chat container', async () => {
+      const longUrl = 'https://www.expedia.ca/' + 'x'.repeat(200);
+      server.use(
+        http.get('/api/trips/1/collab/messages', () =>
+          HttpResponse.json({
+            messages: [{
+              id: 1, trip_id: 1, user_id: currentUser.id, username: 'testuser', avatar_url: null,
+              text: longUrl,
+              created_at: new Date().toISOString(),
+              reactions: [], reply_to: null, deleted: false, edited: false,
+            }],
+            total: 1,
+          })
+        ),
+        http.get('/api/trips/1/collab/stash', () =>
+          HttpResponse.json({ items: [] })
+        )
+      );
+      render(<CollabChat {...defaultProps} />);
+      await screen.findByText(longUrl);
+
+      // Find the bubble div (the one with background color)
+      const messageText = screen.getByText(longUrl);
+      const bubbleDiv = messageText.closest('div[style*="background: "]') || messageText.closest('div[style*="background:"]');
+      expect(bubbleDiv).toBeInTheDocument();
+
+      // Check that bubble has overflow-wrap: anywhere and max-width: 100%
+      const bubbleStyle = window.getComputedStyle(bubbleDiv!);
+      expect(bubbleStyle.overflowWrap).toBe('anywhere');
+      expect(bubbleStyle.maxWidth).toBe('100%');
+
+      // Check that bubble doesn't overflow its container (scrollWidth <= clientWidth)
+      expect(bubbleDiv!.scrollWidth).toBeLessThanOrEqual(bubbleDiv!.clientWidth + 1); // +1 for rounding
+    });
+  });
 });
