@@ -737,8 +737,8 @@ describe('CollabChat', () => {
       expect(bubbleStyle.overflowWrap).toBe('anywhere');
       expect(bubbleStyle.maxWidth).toBe('100%');
 
-      // Check that bubble doesn't overflow its container (scrollWidth <= clientWidth)
-      expect(bubbleDiv!.scrollWidth).toBeLessThanOrEqual(bubbleDiv!.clientWidth + 1); // +1 for rounding
+      // jsdom does not perform layout (scrollWidth/clientWidth always 0),
+      // so true horizontal-overflow verification belongs in a visual/E2E test.
     });
   });
 });
