@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { createTables } from '../../../src/db/schema';
 
 const { testDb, dbMock } = vi.hoisted(() => {
   const Database = require('better-sqlite3');
@@ -56,6 +57,10 @@ const { testDb, dbMock } = vi.hoisted(() => {
 vi.mock('../../../src/db/database', () => dbMock);
 
 describe('collab_unread_cursor migration', () => {
+  beforeAll(() => {
+    createTables(testDb);
+  });
+
   it('creates the table with expected columns', async () => {
     const cols = testDb.prepare("PRAGMA table_info('collab_unread_cursor')").all() as Array<{ name: string }>;
     const names = cols.map(c => c.name).sort();
@@ -65,6 +70,7 @@ describe('collab_unread_cursor migration', () => {
 
 describe('collabUnreadService', () => {
   beforeAll(() => {
+    createTables(testDb);
     testDb.exec(`
       INSERT OR IGNORE INTO users (id, username, email, password_hash, role) VALUES (1, 'alice', 'a@x', 'h', 'user');
       INSERT OR IGNORE INTO users (id, username, email, password_hash, role) VALUES (2, 'bob', 'b@x', 'h', 'user');

@@ -138,13 +138,21 @@ function setupWebSocket(server: http.Server): void {
         rooms.get(tripId).add(nws);
         socketRooms.get(nws).add(tripId);
         nws.send(JSON.stringify({ type: 'joined', tripId }));
-        broadcastPresence(tripId);
+        // Broadcast presence to other sockets in the room (not the one that just joined)
+        const room = rooms.get(tripId);
+        if (room.size > 1) {
+          const online = Array.from(getOnlineUserIdsForTrip(tripId));
+          for (const ws of room) {
+            if (ws === nws || ws.readyState !== 1) continue; // Skip the joining socket and closed sockets
+            ws.send(JSON.stringify({ type: 'presence:update', tripId, online }));
+          }
+        }
       }
 
       if (msg.type === 'leave' && msg.tripId) {
         const tripId = Number(msg.tripId);
-        leaveRoom(nws, tripId);
         nws.send(JSON.stringify({ type: 'left', tripId }));
+        leaveRoom(nws, tripId);
       }
     });
 
@@ -166,7 +174,9 @@ function leaveRoom(ws: NomadWebSocket, tripId: number): void {
   const room = rooms.get(tripId);
   if (room) {
     room.delete(ws);
-    broadcastPresence(tripId);
+    if (room.size > 0) {
+      broadcastPresence(tripId); // Only broadcast if there are remaining sockets
+    }
     if (room.size === 0) rooms.delete(tripId);
   }
   const myRooms = socketRooms.get(ws);
