@@ -491,6 +491,10 @@ export const collabApi = {
   deleteStashItem: (tripId: number | string, id: number) => apiClient.delete(`/trips/${tripId}/collab/stash/${id}`).then(r => r.data),
   reactStash: (tripId: number | string, id: number, emoji: string) => apiClient.post(`/trips/${tripId}/collab/stash/${id}/react`, { emoji }).then(r => r.data),
   promoteStash: (tripId: number | string, id: number, kind: 'place' | 'lodging' | 'note') => apiClient.post(`/trips/${tripId}/collab/stash/${id}/promote`, { kind }).then(r => r.data),
+  // ── Unread + Presence (3.1.0-beta.1) ──
+  getUnread: (tripId: number | string) => apiClient.get(`/trips/${tripId}/collab/unread`).then(r => r.data as { chat: number; notes: number; polls: number; stash: number }),
+  markSeen: (tripId: number | string, channel: 'chat' | 'notes' | 'polls' | 'stash') => apiClient.post(`/trips/${tripId}/collab/unread/${channel}/seen`).then(() => undefined),
+  getPresence: (tripId: number | string) => apiClient.get(`/trips/${tripId}/collab/presence`).then(r => r.data as { online: number[] }),
 }
 
 export const backupApi = {
