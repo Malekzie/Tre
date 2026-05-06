@@ -19,31 +19,37 @@ describe('AboutTab', () => {
     expect(screen.getByText('v2.9.10')).toBeInTheDocument();
   });
 
-  it('FE-COMP-ABOUT-003: displays Ko-fi link with correct href', () => {
+  it('FE-COMP-ABOUT-003: displays both Ko-fi links (original + fork)', () => {
     render(<AboutTab appVersion="2.9.10" />);
-    const link = screen.getByText('Ko-fi').closest('a');
-    expect(link).toHaveAttribute('href', 'https://ko-fi.com/mauriceboe');
+    const links = screen.getAllByText('Ko-fi').map(el => el.closest('a')!);
+    const hrefs = links.map(a => a.getAttribute('href'));
+    expect(hrefs).toEqual(
+      expect.arrayContaining(['https://ko-fi.com/mauriceboe', 'https://ko-fi.com/malekzie']),
+    );
   });
 
-  it('FE-COMP-ABOUT-004: displays Buy Me a Coffee link with correct href', () => {
+  it('FE-COMP-ABOUT-004: displays both Buy Me a Coffee links (original + fork)', () => {
     render(<AboutTab appVersion="2.9.10" />);
-    const link = screen.getByText('Buy Me a Coffee').closest('a');
-    expect(link).toHaveAttribute('href', 'https://buymeacoffee.com/mauriceboe');
+    const links = screen.getAllByText('Buy Me a Coffee').map(el => el.closest('a')!);
+    const hrefs = links.map(a => a.getAttribute('href'));
+    expect(hrefs).toEqual(
+      expect.arrayContaining(['https://buymeacoffee.com/mauriceboe', 'https://buymeacoffee.com/malekzie']),
+    );
   });
 
-  it('FE-COMP-ABOUT-005: displays Discord link with correct href', () => {
+  it('FE-COMP-ABOUT-005: Discord link is no longer present', () => {
     render(<AboutTab appVersion="2.9.10" />);
-    const link = screen.getByText('Discord').closest('a');
-    expect(link).toHaveAttribute('href', 'https://discord.gg/NhZBDSd4qW');
+    expect(screen.queryByText('Discord')).not.toBeInTheDocument();
+    expect(document.querySelector('a[href*="discord.gg"]')).not.toBeInTheDocument();
   });
 
-  it('FE-COMP-ABOUT-006: displays bug report link', () => {
+  it('FE-COMP-ABOUT-006: displays bug report link pointing to fork repo', () => {
     render(<AboutTab appVersion="2.9.10" />);
     const link = document.querySelector('a[href*="issues/new"]');
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute(
       'href',
-      'https://github.com/mauriceboe/TREK/issues/new?template=bug_report.yml',
+      'https://github.com/Malekzie/Tre/issues/new?template=bug_report.yml',
     );
   });
 
@@ -63,7 +69,7 @@ describe('AboutTab', () => {
   it('FE-COMP-ABOUT-009: all external links have rel="noopener noreferrer"', () => {
     render(<AboutTab appVersion="2.9.10" />);
     const links = document.querySelectorAll('a');
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7); // 2 ko-fi + 2 bmc + bug + feature + wiki
     links.forEach((link) => {
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     });
@@ -85,7 +91,7 @@ describe('AboutTab', () => {
 
   it('FE-COMP-ABOUT-012: Ko-fi link hover changes border and box-shadow styles', () => {
     render(<AboutTab appVersion="1.0.0" />);
-    const link = screen.getByText('Ko-fi').closest('a') as HTMLAnchorElement;
+    const link = screen.getAllByText('Ko-fi')[0].closest('a') as HTMLAnchorElement;
     fireEvent.mouseEnter(link);
     expect(link.style.borderColor).toBe('rgb(255, 94, 91)');
     expect(link.style.boxShadow).not.toBe('');
@@ -96,7 +102,7 @@ describe('AboutTab', () => {
 
   it('FE-COMP-ABOUT-013: Buy Me a Coffee link hover changes border and box-shadow styles', () => {
     render(<AboutTab appVersion="1.0.0" />);
-    const link = screen.getByText('Buy Me a Coffee').closest('a') as HTMLAnchorElement;
+    const link = screen.getAllByText('Buy Me a Coffee')[0].closest('a') as HTMLAnchorElement;
     fireEvent.mouseEnter(link);
     expect(link.style.borderColor).toBe('rgb(255, 221, 0)');
     expect(link.style.boxShadow).not.toBe('');
@@ -105,11 +111,11 @@ describe('AboutTab', () => {
     expect(link.style.boxShadow).toBe('none');
   });
 
-  it('FE-COMP-ABOUT-014: Discord link hover changes border and box-shadow styles', () => {
+  it('FE-COMP-ABOUT-014: fork-maintainer Ko-fi link hover changes styles', () => {
     render(<AboutTab appVersion="1.0.0" />);
-    const link = screen.getByText('Discord').closest('a') as HTMLAnchorElement;
+    const link = screen.getAllByText('Ko-fi')[1].closest('a') as HTMLAnchorElement;
     fireEvent.mouseEnter(link);
-    expect(link.style.borderColor).toBe('rgb(88, 101, 242)');
+    expect(link.style.borderColor).toBe('rgb(255, 94, 91)');
     expect(link.style.boxShadow).not.toBe('');
     fireEvent.mouseLeave(link);
     expect(link.style.borderColor).toBe('var(--border-primary)');

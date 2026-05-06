@@ -45,9 +45,11 @@ describe('GitHubPanel', () => {
     await waitFor(() =>
       expect(screen.queryByRole('status')).not.toBeInTheDocument(),
     );
-    expect(screen.getByText('Ko-fi')).toBeInTheDocument();
-    expect(screen.getByText('Buy Me a Coffee')).toBeInTheDocument();
-    expect(screen.getByText('Discord')).toBeInTheDocument();
+    expect(screen.getAllByText('Ko-fi')).toHaveLength(2);
+    expect(screen.getAllByText('Buy Me a Coffee')).toHaveLength(2);
+    expect(screen.queryByText('Discord')).not.toBeInTheDocument();
+    expect(screen.getByText(/Support the original creator/i)).toBeInTheDocument();
+    expect(screen.getByText(/Support this fork/i)).toBeInTheDocument();
     expect(screen.getByText('Report a Bug')).toBeInTheDocument();
     expect(screen.getByText('Feature Request')).toBeInTheDocument();
     expect(screen.getByText('Wiki')).toBeInTheDocument();
@@ -57,20 +59,28 @@ describe('GitHubPanel', () => {
     render(<GitHubPanel />);
     await waitFor(() => expect(screen.queryByText('Loading...')).not.toBeInTheDocument());
 
-    const kofi = screen.getByText('Ko-fi').closest('a')!;
-    expect(kofi).toHaveAttribute('href', 'https://ko-fi.com/mauriceboe');
-    expect(kofi).toHaveAttribute('target', '_blank');
-    expect(kofi).toHaveAttribute('rel', 'noopener noreferrer');
+    const kofiLinks = screen.getAllByText('Ko-fi').map(el => el.closest('a')!);
+    expect(kofiLinks.map(a => a.getAttribute('href'))).toEqual(
+      expect.arrayContaining(['https://ko-fi.com/mauriceboe', 'https://ko-fi.com/malekzie']),
+    );
+    kofiLinks.forEach(a => {
+      expect(a).toHaveAttribute('target', '_blank');
+      expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+    });
 
-    const bmc = screen.getByText('Buy Me a Coffee').closest('a')!;
-    expect(bmc).toHaveAttribute('href', 'https://buymeacoffee.com/mauriceboe');
-    expect(bmc).toHaveAttribute('target', '_blank');
-    expect(bmc).toHaveAttribute('rel', 'noopener noreferrer');
+    const bmcLinks = screen.getAllByText('Buy Me a Coffee').map(el => el.closest('a')!);
+    expect(bmcLinks.map(a => a.getAttribute('href'))).toEqual(
+      expect.arrayContaining(['https://buymeacoffee.com/mauriceboe', 'https://buymeacoffee.com/malekzie']),
+    );
 
-    const discord = screen.getByText('Discord').closest('a')!;
-    expect(discord).toHaveAttribute('href', 'https://discord.gg/NhZBDSd4qW');
-    expect(discord).toHaveAttribute('target', '_blank');
-    expect(discord).toHaveAttribute('rel', 'noopener noreferrer');
+    const bug = screen.getByText('Report a Bug').closest('a')!;
+    expect(bug).toHaveAttribute('href', 'https://github.com/Malekzie/Tre/issues/new?template=bug_report.yml');
+
+    const feature = screen.getByText('Feature Request').closest('a')!;
+    expect(feature).toHaveAttribute('href', 'https://github.com/Malekzie/Tre/discussions/new?category=feature-requests');
+
+    const wiki = screen.getByText('Wiki').closest('a')!;
+    expect(wiki).toHaveAttribute('href', 'https://github.com/Malekzie/Tre/wiki');
   });
 
   it('FE-ADMIN-GH-003: loading spinner shown while fetching releases', () => {
@@ -274,13 +284,17 @@ describe('GitHubPanel', () => {
     render(<GitHubPanel />);
     await waitFor(() => expect(screen.queryByText('Loading...')).not.toBeInTheDocument());
 
-    const kofiLink = screen.getByText('Ko-fi').closest('a')!;
-    fireEvent.mouseEnter(kofiLink);
-    fireEvent.mouseLeave(kofiLink);
+    const kofiLinks = screen.getAllByText('Ko-fi').map(el => el.closest('a')!);
+    kofiLinks.forEach(link => {
+      fireEvent.mouseEnter(link);
+      fireEvent.mouseLeave(link);
+    });
 
-    const discordLink = screen.getByText('Discord').closest('a')!;
-    fireEvent.mouseEnter(discordLink);
-    fireEvent.mouseLeave(discordLink);
+    const bmcLinks = screen.getAllByText('Buy Me a Coffee').map(el => el.closest('a')!);
+    bmcLinks.forEach(link => {
+      fireEvent.mouseEnter(link);
+      fireEvent.mouseLeave(link);
+    });
 
     const bugLink = screen.getByText('Report a Bug').closest('a')!;
     fireEvent.mouseEnter(bugLink);
@@ -294,12 +308,8 @@ describe('GitHubPanel', () => {
     fireEvent.mouseEnter(wikiLink);
     fireEvent.mouseLeave(wikiLink);
 
-    const bmcLink = screen.getByText('Buy Me a Coffee').closest('a')!;
-    fireEvent.mouseEnter(bmcLink);
-    fireEvent.mouseLeave(bmcLink);
-
     // All links still visible
-    expect(screen.getByText('Ko-fi')).toBeInTheDocument();
+    expect(screen.getAllByText('Ko-fi').length).toBeGreaterThan(0);
   });
 
   it('FE-ADMIN-GH-012: clicking "Load more" appends next page', async () => {
