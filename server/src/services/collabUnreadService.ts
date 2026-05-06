@@ -14,7 +14,7 @@ const TABLE_BY_CHANNEL: Record<CollabChannel, { table: string; tsCol: string }> 
   chat:  { table: 'collab_messages', tsCol: 'created_at' },
   notes: { table: 'collab_notes',    tsCol: 'updated_at' },
   polls: { table: 'collab_polls',    tsCol: 'created_at' },
-  stash: { table: 'collab_stash',    tsCol: 'created_at' },
+  stash: { table: 'collab_stash_items', tsCol: 'created_at' },
 };
 
 function getCursorMs(userId: number, tripId: number, channel: CollabChannel): number {
