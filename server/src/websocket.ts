@@ -138,6 +138,7 @@ function setupWebSocket(server: http.Server): void {
         rooms.get(tripId).add(nws);
         socketRooms.get(nws).add(tripId);
         nws.send(JSON.stringify({ type: 'joined', tripId }));
+        broadcastPresence(tripId);
       }
 
       if (msg.type === 'leave' && msg.tripId) {
@@ -165,6 +166,7 @@ function leaveRoom(ws: NomadWebSocket, tripId: number): void {
   const room = rooms.get(tripId);
   if (room) {
     room.delete(ws);
+    broadcastPresence(tripId);
     if (room.size === 0) rooms.delete(tripId);
   }
   const myRooms = socketRooms.get(ws);
@@ -216,4 +218,26 @@ function getOnlineUserIds(): Set<number> {
   return ids;
 }
 
-export { setupWebSocket, broadcast, broadcastToUser, getOnlineUserIds };
+function getOnlineUserIdsForTrip(tripId: number): Set<number> {
+  const ids = new Set<number>();
+  const room = rooms.get(Number(tripId));
+  if (!room) return ids;
+  for (const ws of room) {
+    if (ws.readyState !== 1) continue;
+    const user = socketUser.get(ws);
+    if (user) ids.add(user.id);
+  }
+  return ids;
+}
+
+function broadcastPresence(tripId: number): void {
+  const room = rooms.get(tripId);
+  if (!room) return;
+  const online = Array.from(getOnlineUserIdsForTrip(tripId));
+  for (const ws of room) {
+    if (ws.readyState !== 1) continue;
+    ws.send(JSON.stringify({ type: 'presence:update', tripId, online }));
+  }
+}
+
+export { setupWebSocket, broadcast, broadcastToUser, getOnlineUserIds, getOnlineUserIdsForTrip };
