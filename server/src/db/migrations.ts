@@ -2166,6 +2166,19 @@ function runMigrations(db: Database.Database): void {
         INSERT OR IGNORE INTO app_settings (key, value) VALUES ('collab_stash_enabled', 'true');
       `);
     },
+    () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS collab_unread_cursor (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+          channel TEXT NOT NULL,
+          last_seen_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, trip_id, channel)
+        );
+        CREATE INDEX IF NOT EXISTS idx_collab_unread_cursor_user
+          ON collab_unread_cursor(user_id, trip_id);
+      `);
+    },
   ];
 
   if (currentVersion < migrations.length) {
