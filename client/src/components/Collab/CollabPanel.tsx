@@ -7,6 +7,8 @@ import CollabNotes from './CollabNotes'
 import CollabPolls from './CollabPolls'
 import CollabStash from './CollabStash'
 import WhatsNextWidget from './WhatsNextWidget'
+import { useCollabPresence } from '../../hooks/useCollabPresence'
+import { useCollabUnread } from '../../hooks/useCollabUnread'
 
 function useIsDesktop(breakpoint = 1024) {
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= breakpoint)
@@ -59,6 +61,9 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
 
   const features = collabFeatures || { chat: true, notes: true, polls: true, whatsnext: true, stash: true }
 
+  const presence = useCollabPresence(tripId)
+  const { counts, markChannelSeen } = useCollabUnread(tripId)
+
   const tabs = useMemo(() =>
     ALL_TABS.filter(tab => features[tab.featureKey]).map(tab => ({
       ...tab,
@@ -83,6 +88,42 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
     window.addEventListener('trek:stash-focus', onFocus)
     return () => window.removeEventListener('trek:stash-focus', onFocus)
   }, [features.stash])
+
+  // Mark the active mobile tab as seen on mount and whenever it changes.
+  useEffect(() => {
+    if ((['chat', 'notes', 'polls', 'stash'] as const).includes(mobileTab as never)) {
+      markChannelSeen(mobileTab as 'chat' | 'notes' | 'polls' | 'stash')
+    }
+  }, [mobileTab, markChannelSeen])
+
+  const memberRoster = tripMembers.length > 0 ? (
+    <div style={{ display: 'flex', gap: 4, padding: '4px 8px' }}>
+      {tripMembers.map(m => (
+        <div key={m.id} style={{ position: 'relative', width: 28, height: 28 }}>
+          <div
+            aria-label={m.username}
+            style={{
+              width: 28, height: 28, borderRadius: '50%',
+              background: 'var(--bg-elevated, #2a2a2a)',
+              color: 'var(--text-primary)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 12, fontWeight: 600,
+            }}
+          >{m.username[0]?.toUpperCase()}</div>
+          {presence.has(m.id) && (
+            <span
+              data-testid={`member-online-dot-${m.id}`}
+              style={{
+                position: 'absolute', bottom: -1, right: -1, width: 9, height: 9,
+                borderRadius: '50%', background: '#22c55e',
+                border: '2px solid var(--bg-card)',
+              }}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  ) : null
 
   const chatOn = features.chat
   const rightPanels = [
@@ -178,22 +219,44 @@ export default function CollabPanel({ tripId, tripMembers = [], collabFeatures }
   // Mobile: tab bar + single panel (only enabled tabs)
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'absolute', inset: 0 }}>
+      {memberRoster}
       <div style={{
         display: 'flex', gap: 2, padding: '8px 12px', borderBottom: '1px solid var(--border-faint)',
         background: 'var(--bg-card)', flexShrink: 0,
       }}>
         {tabs.map(tab => {
           const active = mobileTab === tab.id
+          const isCollabChannel = (['chat', 'notes', 'polls', 'stash'] as const).includes(tab.id as never)
+          const channelKey = tab.id as 'chat' | 'notes' | 'polls' | 'stash'
+          const badgeCount = isCollabChannel ? counts[channelKey] : 0
           return (
-            <button key={tab.id} onClick={() => setMobileTab(tab.id)} style={{
-              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-              padding: '8px 0', borderRadius: 10, border: 'none', cursor: 'pointer',
-              background: active ? 'var(--accent)' : 'transparent',
-              color: active ? 'var(--accent-text)' : 'var(--text-muted)',
-              fontSize: 11, fontWeight: 600, fontFamily: 'inherit',
-              transition: 'all 0.15s',
-            }}>
+            <button
+              key={tab.id}
+              onClick={() => {
+                setMobileTab(tab.id)
+                if (isCollabChannel) markChannelSeen(channelKey)
+              }}
+              style={{
+                flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                padding: '8px 0', borderRadius: 10, border: 'none', cursor: 'pointer',
+                background: active ? 'var(--accent)' : 'transparent',
+                color: active ? 'var(--accent-text)' : 'var(--text-muted)',
+                fontSize: 11, fontWeight: 600, fontFamily: 'inherit',
+                transition: 'all 0.15s',
+              }}
+            >
               {tab.label}
+              {isCollabChannel && badgeCount > 0 && (
+                <span
+                  data-testid={`collab-tab-badge-${tab.id}`}
+                  style={{
+                    marginLeft: 6, minWidth: 18, height: 18, padding: '0 6px',
+                    borderRadius: 10, background: 'var(--accent, #ef4444)',
+                    color: 'white', fontSize: 11, fontWeight: 600,
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  }}
+                >{badgeCount}</span>
+              )}
             </button>
           )
         })}

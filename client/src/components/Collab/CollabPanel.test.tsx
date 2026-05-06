@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent } from '../../../tests/helpers/render'
+import { render, screen, fireEvent, waitFor } from '../../../tests/helpers/render'
 import { resetAllStores, seedStore } from '../../../tests/helpers/store'
 import { buildUser } from '../../../tests/helpers/factories'
 import { useAuthStore } from '../../store/authStore'
@@ -7,7 +7,20 @@ import { useAuthStore } from '../../store/authStore'
 vi.mock('./CollabChat', () => ({ default: () => <div data-testid="collab-chat">Chat</div> }))
 vi.mock('./CollabNotes', () => ({ default: () => <div data-testid="collab-notes">Notes</div> }))
 vi.mock('./CollabPolls', () => ({ default: () => <div data-testid="collab-polls">Polls</div> }))
+vi.mock('./CollabStash', () => ({ default: () => <div data-testid="collab-stash">Stash</div> }))
 vi.mock('./WhatsNextWidget', () => ({ default: () => <div data-testid="whats-next">WhatsNext</div> }))
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/client')>()
+  return {
+    ...actual,
+    collabApi: {
+      ...actual.collabApi,
+      getUnread: vi.fn().mockResolvedValue({ chat: 2, notes: 0, polls: 5, stash: 0 }),
+      getPresence: vi.fn().mockResolvedValue({ online: [42] }),
+      markSeen: vi.fn().mockResolvedValue(undefined),
+    },
+  }
+})
 vi.mock('../../api/websocket', () => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -141,5 +154,25 @@ describe('CollabPanel', () => {
     expect(screen.getByRole('button', { name: /chat/i })).toBeInTheDocument()
     expect(screen.getByTestId('collab-chat')).toBeInTheDocument()
     expect(screen.queryByTestId('collab-notes')).not.toBeInTheDocument()
+  })
+})
+
+describe('CollabPanel — badges + dots (3.1.0-beta.1)', () => {
+  beforeEach(() => {
+    resetAllStores()
+    seedStore(useAuthStore, { user: buildUser() })
+    setViewport(375)
+  })
+
+  it('renders unread badges on tabs', async () => {
+    render(<CollabPanel tripId={1} tripMembers={[{ id: 42, username: 'alice' }]} />)
+    await waitFor(() => expect(screen.getByTestId('collab-tab-badge-chat')).toHaveTextContent('2'))
+    expect(screen.getByTestId('collab-tab-badge-polls')).toHaveTextContent('5')
+    expect(screen.queryByTestId('collab-tab-badge-notes')).toBeNull()
+  })
+
+  it('renders an online dot on present member avatars', async () => {
+    render(<CollabPanel tripId={1} tripMembers={[{ id: 42, username: 'alice' }]} />)
+    await waitFor(() => expect(screen.getByTestId('member-online-dot-42')).toBeInTheDocument())
   })
 })
