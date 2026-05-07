@@ -2,6 +2,7 @@ import { db } from '../db/database';
 import { fetchLinkPreview } from './collabService';
 import { createPlace } from './placeService';
 import { createTag } from './tagService';
+import { createAssignment, dayExists } from './assignmentService';
 
 export type StashStatus = 'open' | 'promoted' | 'archived';
 export type StashKind = 'place' | 'lodging' | 'restaurant' | 'activity' | 'other';
@@ -181,42 +182,93 @@ function ensureLodgingTagId(userId: number): number | null {
   }
 }
 
-export function promoteStashItem(tripId: string | number, id: string | number, userId: number, kind: PromoteKind) {
+export interface PromoteOpts { dayId?: number | string; time?: string | null; }
+
+export function promoteStashItem(
+  tripId: string | number,
+  id: string | number,
+  userId: number,
+  kind: PromoteKind,
+  opts: PromoteOpts = {},
+) {
   const item = getStashItem(tripId, id);
   if (!item) return { error: 'not_found' as const };
+
+  const wantsAssignment =
+    (kind === 'place' || kind === 'lodging') &&
+    opts.dayId !== undefined && opts.dayId !== null;
+
+  if (wantsAssignment && !dayExists(opts.dayId as number | string, tripId)) {
+    return { error: 'invalid_day' as const };
+  }
+
+  // Idempotent reuse path: stash already promoted to a place — allow attaching to a new day.
+  if (item.status === 'promoted' && item.promoted_to === 'place' && item.promoted_id) {
+    if (!wantsAssignment) return { error: 'already_handled' as const };
+    let assignment: any = null;
+    db.transaction(() => {
+      assignment = createAssignment(opts.dayId as number | string, item.promoted_id as number, null);
+      if (assignment && opts.time) {
+        db.prepare('UPDATE day_assignments SET assignment_time = ? WHERE id = ?')
+          .run(opts.time, assignment.id);
+      }
+    })();
+    return {
+      reused: true as const,
+      item: getStashItem(tripId, id),
+      promoted_to: 'place',
+      promoted_id: item.promoted_id,
+      assignment,
+    };
+  }
+
   if (item.status !== 'open') return { error: 'already_handled' as const };
 
   const title = item.title || item.domain || 'Saved link';
   let promotedId: number | null = null;
   let promotedTo: string = kind;
+  let assignment: any = null;
 
-  if (kind === 'place' || kind === 'lodging') {
-    const tags: number[] = [];
-    if (kind === 'lodging') {
-      const tagId = ensureLodgingTagId(userId);
-      if (tagId) tags.push(tagId);
+  db.transaction(() => {
+    if (kind === 'place' || kind === 'lodging') {
+      const tags: number[] = [];
+      if (kind === 'lodging') {
+        const tagId = ensureLodgingTagId(userId);
+        if (tagId) tags.push(tagId);
+      }
+      const place = createPlace(String(tripId), {
+        name: title,
+        website: item.url,
+        notes: item.description || undefined,
+        image_url: item.image_url || undefined,
+        tags,
+      });
+      promotedId = place?.id ?? null;
+      promotedTo = 'place';
+      if (wantsAssignment && promotedId) {
+        assignment = createAssignment(opts.dayId as number | string, promotedId, null);
+        if (assignment && opts.time) {
+          db.prepare('UPDATE day_assignments SET assignment_time = ? WHERE id = ?')
+            .run(opts.time, assignment.id);
+        }
+      }
+    } else if (kind === 'note') {
+      const result = db.prepare(
+        'INSERT INTO collab_notes (trip_id, user_id, title, content, category, color, website) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(tripId, userId, title, item.description || '', 'General', null, item.url);
+      promotedId = Number(result.lastInsertRowid);
     }
-    const place = createPlace(String(tripId), {
-      name: title,
-      website: item.url,
-      notes: item.description || undefined,
-      image_url: item.image_url || undefined,
-      tags,
-    });
-    promotedId = place?.id ?? null;
-    promotedTo = 'place';
-  } else if (kind === 'note') {
-    const result = db.prepare(`
-      INSERT INTO collab_notes (trip_id, user_id, title, content, category, color, website)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(tripId, userId, title, item.description || '', 'General', null, item.url);
-    promotedId = Number(result.lastInsertRowid);
-  }
 
-  db.prepare(`
-    UPDATE collab_stash_items SET status = 'promoted', promoted_to = ?, promoted_id = ? WHERE id = ?
-  `).run(promotedTo, promotedId, id);
+    db.prepare(
+      "UPDATE collab_stash_items SET status = 'promoted', promoted_to = ?, promoted_id = ? WHERE id = ?"
+    ).run(promotedTo, promotedId, id);
+  })();
 
-  return { item: getStashItem(tripId, id), promoted_to: promotedTo, promoted_id: promotedId };
+  return {
+    item: getStashItem(tripId, id),
+    promoted_to: promotedTo,
+    promoted_id: promotedId,
+    assignment,
+  };
 }
 
