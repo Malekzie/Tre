@@ -181,6 +181,18 @@ vi.mock("../../../src/services/collabService", () => ({
   })),
 }));
 
+vi.mock("../../../src/services/assignmentService", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../src/services/assignmentService")
+  >("../../../src/services/assignmentService");
+  return {
+    ...actual,
+    createAssignment: vi.fn((...args: Parameters<typeof actual.createAssignment>) =>
+      actual.createAssignment(...args),
+    ),
+  };
+});
+
 const TRIP_ID = 1;
 const USER_ID = 1;
 const OTHER_TRIP_ID = 2;
@@ -376,6 +388,74 @@ describe("promoteStashItem with day assignment", () => {
       .get(stashId) as { status: string; promoted_id: number | null };
     expect(stashRow.status).toBe("open");
     expect(stashRow.promoted_id).toBeNull();
+  });
+
+  it("rolls back the place insert and stash UPDATE when createAssignment throws mid-transaction", async () => {
+    const svc = await import("../../../src/services/collabStashService");
+    const assignmentServiceModule = await import(
+      "../../../src/services/assignmentService"
+    );
+    const stashId = insertStashItem();
+
+    const placesBefore = (
+      testDb.prepare("SELECT COUNT(*) as c FROM places").get() as { c: number }
+    ).c;
+    const assignmentsBefore = (
+      testDb
+        .prepare("SELECT COUNT(*) as c FROM day_assignments")
+        .get() as { c: number }
+    ).c;
+
+    const createAssignmentMock = vi.mocked(
+      assignmentServiceModule.createAssignment,
+    );
+    createAssignmentMock.mockImplementationOnce(() => {
+      throw new Error("forced rollback");
+    });
+
+    try {
+      expect(() =>
+        svc.promoteStashItem(TRIP_ID, stashId, USER_ID, "place", {
+          dayId: DAY_ID,
+        }),
+      ).toThrow(/forced rollback/);
+
+      const placesAfter = (
+        testDb.prepare("SELECT COUNT(*) as c FROM places").get() as {
+          c: number;
+        }
+      ).c;
+      expect(placesAfter).toBe(placesBefore);
+
+      const assignmentsAfter = (
+        testDb
+          .prepare("SELECT COUNT(*) as c FROM day_assignments")
+          .get() as { c: number }
+      ).c;
+      expect(assignmentsAfter).toBe(assignmentsBefore);
+
+      const stashRow = testDb
+        .prepare(
+          "SELECT status, promoted_to, promoted_id FROM collab_stash_items WHERE id = ?",
+        )
+        .get(stashId) as {
+        status: string;
+        promoted_to: string | null;
+        promoted_id: number | null;
+      };
+      expect(stashRow.status).toBe("open");
+      expect(stashRow.promoted_to).toBeNull();
+      expect(stashRow.promoted_id).toBeNull();
+    } finally {
+      createAssignmentMock.mockReset();
+      const actual = await vi.importActual<
+        typeof import("../../../src/services/assignmentService")
+      >("../../../src/services/assignmentService");
+      createAssignmentMock.mockImplementation(
+        (...args: Parameters<typeof actual.createAssignment>) =>
+          actual.createAssignment(...args),
+      );
+    }
   });
 
   it("re-promoting an already-promoted stash with new dayId reuses promoted_id and creates a new assignment", async () => {
