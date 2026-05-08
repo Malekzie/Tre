@@ -6,7 +6,8 @@ import { createAssignment, dayExists } from './assignmentService';
 
 export type StashStatus = 'open' | 'promoted' | 'archived';
 export type StashKind = 'place' | 'lodging' | 'restaurant' | 'activity' | 'other';
-export type PromoteKind = 'place' | 'lodging' | 'note';
+export const PROMOTE_KINDS = ['place', 'lodging', 'note'] as const;
+export type PromoteKind = (typeof PROMOTE_KINDS)[number];
 
 interface StashRow {
   id: number;
@@ -184,13 +185,22 @@ function ensureLodgingTagId(userId: number): number | null {
 
 export interface PromoteOpts { dayId?: number | string; time?: string | null; }
 
+export interface PromoteResult {
+  error?: 'not_found' | 'invalid_day' | 'already_handled';
+  reused?: boolean;
+  item?: ReturnType<typeof getStashItem>;
+  promoted_to?: string;
+  promoted_id?: number | null;
+  assignment?: any;
+}
+
 export function promoteStashItem(
   tripId: string | number,
   id: string | number,
   userId: number,
   kind: PromoteKind,
   opts: PromoteOpts = {},
-) {
+): PromoteResult {
   const item = getStashItem(tripId, id);
   if (!item) return { error: 'not_found' as const };
 
@@ -211,11 +221,12 @@ export function promoteStashItem(
       if (assignment && opts.time) {
         db.prepare('UPDATE day_assignments SET assignment_time = ? WHERE id = ?')
           .run(opts.time, assignment.id);
+        assignment.assignment_time = opts.time;
       }
     })();
     return {
       reused: true as const,
-      item: getStashItem(tripId, id),
+      item,
       promoted_to: 'place',
       promoted_id: item.promoted_id,
       assignment,
@@ -250,6 +261,7 @@ export function promoteStashItem(
         if (assignment && opts.time) {
           db.prepare('UPDATE day_assignments SET assignment_time = ? WHERE id = ?')
             .run(opts.time, assignment.id);
+          assignment.assignment_time = opts.time;
         }
       }
     } else if (kind === 'note') {
@@ -265,7 +277,8 @@ export function promoteStashItem(
   })();
 
   return {
-    item: getStashItem(tripId, id),
+    reused: false as const,
+    item: { ...item, status: 'promoted' as const, promoted_to: promotedTo, promoted_id: promotedId },
     promoted_to: promotedTo,
     promoted_id: promotedId,
     assignment,

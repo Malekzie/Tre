@@ -340,20 +340,37 @@ router.post('/stash/:id/react', authenticate, (req: Request, res: Response) => {
 router.post('/stash/:id/promote', authenticate, (req: Request, res: Response) => {
   const authReq = req as AuthRequest;
   const { tripId, id } = req.params;
-  const { kind } = req.body;
+  const { kind, dayId, time } = req.body;
   const access = verifyTripAccess(tripId, authReq.user.id);
   if (!access) return res.status(404).json({ error: 'Trip not found' });
   if (!checkPermission('collab_edit', authReq.user.role, access.user_id, authReq.user.id, access.user_id !== authReq.user.id))
     return res.status(403).json({ error: 'No permission' });
 
-  if (!['place', 'lodging', 'note'].includes(kind)) return res.status(400).json({ error: 'kind must be place, lodging, or note' });
+  if (!stashService.PROMOTE_KINDS.includes(kind))
+    return res.status(400).json({ error: 'kind must be place, lodging, or note' });
 
-  const result = stashService.promoteStashItem(tripId, id, authReq.user.id, kind as 'place' | 'lodging' | 'note');
+  if (dayId !== undefined && dayId !== null && (typeof dayId !== 'number' || !Number.isInteger(dayId) || dayId <= 0))
+    return res.status(400).json({ error: 'dayId must be a positive integer' });
+
+  if (time !== undefined && time !== null && typeof time !== 'string')
+    return res.status(400).json({ error: 'time must be a string' });
+
+  const result = stashService.promoteStashItem(tripId, id, authReq.user.id, kind, { dayId, time });
   if (result.error === 'not_found') return res.status(404).json({ error: 'Stash item not found' });
+  if (result.error === 'invalid_day') return res.status(400).json({ error: 'dayId does not belong to this trip' });
   if (result.error === 'already_handled') return res.status(409).json({ error: 'Item already promoted or archived' });
 
-  res.json({ item: result.item, promoted_to: result.promoted_to, promoted_id: result.promoted_id });
+  res.json({
+    item: result.item,
+    promoted_to: result.promoted_to,
+    promoted_id: result.promoted_id,
+    assignment: result.assignment ?? null,
+    reused: result.reused === true,
+  });
   broadcast(tripId, 'collab:stash:updated', { item: result.item });
+  if (result.assignment) {
+    broadcast(tripId, 'collab:assignment:created', { assignment: result.assignment });
+  }
 });
 
 /* ------------------------------------------------------------------ */
