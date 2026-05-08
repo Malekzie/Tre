@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import ReactDOM from 'react-dom'
 import { Bookmark, Plus, Trash2, X, ExternalLink, Archive, ArchiveRestore, MapPin, BedDouble, StickyNote, Check } from 'lucide-react'
 import { collabApi } from '../../api/client'
@@ -51,10 +51,12 @@ function formatRelative(ts: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-function StashCard({ item, currentUserId, canEdit, onReact, onArchive, onUnarchive, onDelete, onPromote }: {
+function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, onReact, onArchive, onUnarchive, onDelete, onPromote }: {
   item: StashItem
   currentUserId: number
   canEdit: boolean
+  isInItinerary: boolean
+  placeName: string | null
   onReact: (emoji: string) => void
   onArchive: () => void
   onUnarchive: () => void
@@ -64,17 +66,36 @@ function StashCard({ item, currentUserId, canEdit, onReact, onArchive, onUnarchi
   const [promoteOpen, setPromoteOpen] = useState(false)
   const isPromoted = item.status === 'promoted'
   const isArchived = item.status === 'archived'
+  const draggable = !isArchived && (item.status === 'open' || item.promoted_to === 'place')
+
+  const handleDragStart = (e: React.DragEvent) => {
+    ;(window as any).__dragData = {
+      kind: 'stash',
+      stashId: item.id,
+      title: item.title || item.domain || 'Saved link',
+      linkUrl: item.url,
+      promotedPlaceId: item.promoted_id ?? null,
+    }
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'
+  }
+  const handleDragEnd = () => { (window as any).__dragData = null }
 
   return (
-    <div style={{
-      position: 'relative',
-      borderRadius: 12, overflow: 'hidden',
-      border: '1px solid var(--border-faint)',
-      background: isArchived ? 'var(--bg-secondary)' : 'var(--bg-card)',
-      opacity: isArchived ? 0.6 : 1,
-      display: 'flex', flexDirection: 'column', fontFamily: FONT,
-      minWidth: 0,
-    }}>
+    <div
+      data-testid={`stash-card-${item.id}`}
+      draggable={draggable}
+      onDragStart={draggable ? handleDragStart : undefined}
+      onDragEnd={draggable ? handleDragEnd : undefined}
+      style={{
+        position: 'relative',
+        borderRadius: 12, overflow: 'hidden',
+        border: '1px solid var(--border-faint)',
+        background: isArchived ? 'var(--bg-secondary)' : 'var(--bg-card)',
+        opacity: isArchived ? 0.6 : 1,
+        display: 'flex', flexDirection: 'column', fontFamily: FONT,
+        minWidth: 0,
+        cursor: draggable ? 'grab' : 'default',
+      }}>
       <a href={item.url} target="_blank" rel="noopener noreferrer"
         style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
         {item.image_url && (
@@ -122,6 +143,23 @@ function StashCard({ item, currentUserId, canEdit, onReact, onArchive, onUnarchi
           {item.author.username} · {formatRelative(item.created_at)}
         </span>
       </div>
+
+      {/* Itinerary indicator — only for promoted-as-place items */}
+      {isPromoted && item.promoted_to === 'place' && (
+        <div style={{ padding: '0 8px 6px' }}>
+          <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: 4,
+            padding: '2px 8px', borderRadius: 99,
+            fontSize: 10, fontWeight: 600, letterSpacing: 0.2,
+            background: isInItinerary ? 'rgba(16,185,129,0.15)' : 'var(--bg-secondary)',
+            color: isInItinerary ? 'rgb(5,150,105)' : 'var(--text-muted)',
+          }}>
+            {isInItinerary
+              ? `Added to itinerary${placeName ? ` · ${placeName}` : ''}`
+              : 'In places · drag to a day'}
+          </span>
+        </div>
+      )}
 
       {/* Promote — own row, right-aligned. Black pill, white text. */}
       {canEdit && !isPromoted && !isArchived && (
@@ -224,8 +262,27 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
   const { t } = useTranslation()
   const can = useCanDo()
   const trip = useTripStore(s => s.trip)
+  const places = useTripStore(s => s.places)
+  const assignments = useTripStore(s => s.assignments)
   const canEdit = can('collab_edit', trip)
   const toast = useToast()
+
+  const placesInItinerary = useMemo(() => {
+    const set = new Set<number>()
+    for (const dayId of Object.keys(assignments)) {
+      for (const a of assignments[dayId] || []) {
+        const placeId = (a as { place_id?: number; place?: { id?: number } }).place_id ?? a.place?.id
+        if (placeId != null) set.add(placeId)
+      }
+    }
+    return set
+  }, [assignments])
+
+  const placesById = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const p of places) map.set(p.id, p.name)
+    return map
+  }, [places])
 
   const [items, setItems] = useState<StashItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -425,6 +482,8 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
                   transition: 'outline-color 0.2s',
                 }}>
                 <StashCard item={item} currentUserId={currentUser.id} canEdit={canEdit}
+                  isInItinerary={item.promoted_id != null && placesInItinerary.has(item.promoted_id)}
+                  placeName={item.promoted_id != null ? placesById.get(item.promoted_id) ?? null : null}
                   onReact={emoji => handleReact(item.id, emoji)}
                   onArchive={() => handleArchive(item.id, true)}
                   onUnarchive={() => handleArchive(item.id, false)}
