@@ -309,7 +309,7 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
 
   const handlePromote = useCallback(async (id: number, kind: 'place' | 'lodging' | 'note') => {
     try {
-      await collabApi.promoteStash(tripId, id, kind)
+      await collabApi.promoteStash(tripId, id, { kind })
       const labels = { place: 'place', lodging: 'lodging', note: 'note' }
       toast.success(`Promoted to ${labels[kind]}`)
     } catch (err) {

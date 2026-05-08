@@ -490,7 +490,17 @@ export const collabApi = {
   updateStashItem: (tripId: number | string, id: number, data: { status?: 'open' | 'archived' }) => apiClient.put(`/trips/${tripId}/collab/stash/${id}`, data).then(r => r.data),
   deleteStashItem: (tripId: number | string, id: number) => apiClient.delete(`/trips/${tripId}/collab/stash/${id}`).then(r => r.data),
   reactStash: (tripId: number | string, id: number, emoji: string) => apiClient.post(`/trips/${tripId}/collab/stash/${id}/react`, { emoji }).then(r => r.data),
-  promoteStash: (tripId: number | string, id: number, kind: 'place' | 'lodging' | 'note') => apiClient.post(`/trips/${tripId}/collab/stash/${id}/promote`, { kind }).then(r => r.data),
+  promoteStash: (
+    tripId: number | string,
+    id: number,
+    body: { kind: 'place' | 'lodging' | 'note'; dayId?: number; time?: string },
+  ) => apiClient.post(`/trips/${tripId}/collab/stash/${id}/promote`, body).then(r => r.data as {
+    item: any;
+    promoted_to: string;
+    promoted_id: number | null;
+    assignment: any | null;
+    reused: boolean;
+  }),
   // ── Unread + Presence (3.1.0-beta.1) ──
   getUnread: (tripId: number | string) => apiClient.get(`/trips/${tripId}/collab/unread`).then(r => r.data as { chat: number; notes: number; polls: number; stash: number }),
   markSeen: (tripId: number | string, channel: 'chat' | 'notes' | 'polls' | 'stash') => apiClient.post(`/trips/${tripId}/collab/unread/${channel}/seen`).then(() => undefined),
