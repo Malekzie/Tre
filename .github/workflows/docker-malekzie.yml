@@ -122,7 +122,48 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Create GitHub Release with auto-generated notes
+      - name: Build categorized release notes
+        id: notes
+        run: |
+          TAG="${{ github.ref_name }}"
+          # Find the previous tag (any v* tag preceding this one); empty string on first release.
+          PREV="$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)"
+          RANGE="${PREV:+${PREV}..}${TAG}"
+          REPO="${{ github.repository }}"
+
+          notes=/tmp/release-notes.md
+          : > "$notes"
+
+          section() {
+            local heading="$1"; shift
+            local body
+            body="$(git log --pretty='* %s (%h)' "$@" "$RANGE" | sed -E 's/^\* (feat|fix|chore|test|ci|docs|refactor|perf|build|style|spec|plan)(\([^)]+\))?: /* /' || true)"
+            if [ -n "$body" ]; then
+              echo "## $heading" >> "$notes"
+              echo >> "$notes"
+              echo "$body" >> "$notes"
+              echo >> "$notes"
+            fi
+          }
+
+          section "Features"   --grep='^feat'
+          section "Fixes"      --grep='^fix'
+          section "Tests"      --grep='^test'
+          section "CI / Build" --grep='^ci' --grep='^build'
+          section "Docs"       --grep='^docs'
+          section "Other"      --invert-grep --grep='^feat' --grep='^fix' --grep='^test' --grep='^ci' --grep='^build' --grep='^docs' --grep='^Merge '
+
+          if [ -n "$PREV" ]; then
+            echo "**Full diff:** https://github.com/${REPO}/compare/${PREV}...${TAG}" >> "$notes"
+          fi
+
+          if [ ! -s "$notes" ]; then
+            echo "_No notable changes._" > "$notes"
+          fi
+
+          echo "notes-file=$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -135,5 +176,5 @@ jobs:
           fi
           gh release create "$TAG" \
             --title "$TAG" \
-            --generate-notes \
+            --notes-file "${{ steps.notes.outputs.notes-file }}" \
             $FLAG
