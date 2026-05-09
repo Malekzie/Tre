@@ -197,15 +197,18 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, day
         </div>
       )}
 
-      {/* Status badge — only over the hero image, where it doesn't fight the title */}
-      {isPromoted && item.image_url && (
-        <div style={{ position: 'absolute', top: 6, left: 6, padding: '2px 7px', borderRadius: 99, background: 'rgba(16,185,129,0.92)', color: '#fff', fontSize: 9, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-          <Check size={9} strokeWidth={3} /> Promoted
-        </div>
-      )}
-      {isArchived && item.image_url && (
-        <div style={{ position: 'absolute', top: 6, left: 6, padding: '2px 7px', borderRadius: 99, background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 9, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-          Archived
+      {/* Promoted-as-note status — places have the indicator pill, archived have dimming, this fills the
+          remaining gap (promoted-as-note) with an inline accent stripe instead of an absolute overlay. */}
+      {isPromoted && item.promoted_to !== 'place' && (
+        <div style={{ padding: '0 8px 6px' }}>
+          <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: 4,
+            padding: '2px 8px', borderRadius: 99,
+            fontSize: 10, fontWeight: 600, letterSpacing: 0.2,
+            background: 'rgba(16,185,129,0.15)', color: 'rgb(5,150,105)',
+          }}>
+            <Check size={10} strokeWidth={3} /> Promoted
+          </span>
         </div>
       )}
 
