@@ -4,9 +4,11 @@
  * (now-promoted) card onto a different day and confirm the place is
  * reused rather than re-created.
  *
- * Requires the Trek server to be running with DEMO_MODE=true so the
- * /api/auth/demo-login endpoint succeeds. Set E2E_BASE_URL if the app
- * is not at http://localhost:3000.
+ * Auth: by default uses E2E_EMAIL + E2E_PASSWORD against /api/auth/login.
+ * Set those to credentials of an existing Trek user. Falls back to
+ * /api/auth/demo-login (requires DEMO_MODE=true on the server) if no
+ * credentials are provided. Set E2E_BASE_URL if the app is not at
+ * http://localhost:3000.
  */
 import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
 
@@ -17,11 +19,22 @@ interface TripFixture {
   placeCount: number;
 }
 
-async function loginViaDemo(api: APIRequestContext) {
+async function login(api: APIRequestContext) {
+  const email = process.env.E2E_EMAIL;
+  const password = process.env.E2E_PASSWORD;
+  if (email && password) {
+    const res = await api.post('/api/auth/login', { data: { email, password } });
+    if (!res.ok()) {
+      throw new Error(`login failed (${res.status()}) for ${email}. Check E2E_EMAIL / E2E_PASSWORD.`);
+    }
+    return;
+  }
   const res = await api.post('/api/auth/demo-login');
   if (!res.ok()) {
     throw new Error(
-      `demo-login failed (${res.status()}). Set DEMO_MODE=true on the server before running E2E.`,
+      `No E2E_EMAIL/E2E_PASSWORD set and demo-login failed (${res.status()}). ` +
+      `Either export E2E_EMAIL=<user> E2E_PASSWORD=<pw> for an existing account, ` +
+      `or restart the server with DEMO_MODE=true.`,
     );
   }
 }
@@ -91,7 +104,7 @@ async function dragStashOntoDay(page: Page, source: Locator, target: Locator) {
 
 test.describe('slice 2: stash → itinerary drag-drop', () => {
   test.beforeEach(async ({ request }) => {
-    await loginViaDemo(request);
+    await login(request);
   });
 
   test('dragging an open stash card onto a day creates a place and assigns it', async ({ page, request }) => {
