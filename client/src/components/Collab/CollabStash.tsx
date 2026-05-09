@@ -197,13 +197,13 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, day
         </div>
       )}
 
-      {/* Status badge */}
-      {isPromoted && (
+      {/* Status badge — only over the hero image, where it doesn't fight the title */}
+      {isPromoted && item.image_url && (
         <div style={{ position: 'absolute', top: 6, left: 6, padding: '2px 7px', borderRadius: 99, background: 'rgba(16,185,129,0.92)', color: '#fff', fontSize: 9, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
           <Check size={9} strokeWidth={3} /> Promoted
         </div>
       )}
-      {isArchived && (
+      {isArchived && item.image_url && (
         <div style={{ position: 'absolute', top: 6, left: 6, padding: '2px 7px', borderRadius: 99, background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 9, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase' }}>
           Archived
         </div>
