@@ -103,12 +103,12 @@ async function dragStashOntoDay(page: Page, source: Locator, target: Locator) {
 }
 
 test.describe('slice 2: stash → itinerary drag-drop', () => {
-  test.beforeEach(async ({ request }) => {
-    await login(request);
+  test.beforeEach(async ({ page }) => {
+    await login(page.request);
   });
 
-  test('dragging an open stash card onto a day creates a place and assigns it', async ({ page, request }) => {
-    const fx = await setupTrip(request, 'fresh');
+  test('dragging an open stash card onto a day creates a place and assigns it', async ({ page }) => {
+    const fx = await setupTrip(page.request, 'fresh');
 
     await page.goto(`/trips/${fx.tripId}`);
     await page.getByRole('button', { name: /^stash$/i }).first().click();
@@ -124,10 +124,10 @@ test.describe('slice 2: stash → itinerary drag-drop', () => {
 
     await expect(page.getByText(/place created and added to day/i)).toBeVisible({ timeout: 8_000 });
 
-    const assignments = await dayAssignments(request, fx.tripId, fx.dayIds[0]);
+    const assignments = await dayAssignments(page.request, fx.tripId, fx.dayIds[0]);
     expect(assignments).toHaveLength(1);
 
-    const places = await placesCount(request, fx.tripId);
+    const places = await placesCount(page.request, fx.tripId);
     expect(places).toBe(fx.placeCount + 1);
 
     // Promoted cards leave the default "open" filter — switch to "all" before
@@ -137,8 +137,8 @@ test.describe('slice 2: stash → itinerary drag-drop', () => {
       .toBeVisible();
   });
 
-  test('re-dragging an already-promoted card onto a second day reuses the place', async ({ page, request }) => {
-    const fx = await setupTrip(request, 'reuse');
+  test('re-dragging an already-promoted card onto a second day reuses the place', async ({ page }) => {
+    const fx = await setupTrip(page.request, 'reuse');
 
     await page.goto(`/trips/${fx.tripId}`);
     await page.getByRole('button', { name: /^stash$/i }).first().click();
@@ -150,7 +150,7 @@ test.describe('slice 2: stash → itinerary drag-drop', () => {
     await dragStashOntoDay(page, card, day1);
     await expect(page.getByText(/place created and added to day/i)).toBeVisible({ timeout: 8_000 });
 
-    const placesAfterFirst = await placesCount(request, fx.tripId);
+    const placesAfterFirst = await placesCount(page.request, fx.tripId);
     expect(placesAfterFirst).toBe(fx.placeCount + 1);
 
     // Card is now promoted — flip to "all" filter so we can drag it again.
@@ -161,18 +161,18 @@ test.describe('slice 2: stash → itinerary drag-drop', () => {
     await dragStashOntoDay(page, promotedCard, day2);
     await expect(page.getByText(/^added to day$/i).first()).toBeVisible({ timeout: 8_000 });
 
-    const placesAfterSecond = await placesCount(request, fx.tripId);
+    const placesAfterSecond = await placesCount(page.request, fx.tripId);
     expect(placesAfterSecond, 'reuse path should NOT create a second place').toBe(placesAfterFirst);
 
-    const day1Assignments = await dayAssignments(request, fx.tripId, fx.dayIds[0]);
-    const day2Assignments = await dayAssignments(request, fx.tripId, fx.dayIds[1]);
+    const day1Assignments = await dayAssignments(page.request, fx.tripId, fx.dayIds[0]);
+    const day2Assignments = await dayAssignments(page.request, fx.tripId, fx.dayIds[1]);
     expect(day1Assignments).toHaveLength(1);
     expect(day2Assignments).toHaveLength(1);
     expect(day1Assignments[0].place_id).toBe(day2Assignments[0].place_id);
   });
 
-  test('dropping with no day header in the page is a no-op (negative)', async ({ page, request }) => {
-    const fx = await setupTrip(request, 'noop');
+  test('dropping with no day header in the page is a no-op (negative)', async ({ page }) => {
+    const fx = await setupTrip(page.request, 'noop');
 
     await page.goto(`/trips/${fx.tripId}`);
     await page.getByRole('button', { name: /stash/i }).first().click();
@@ -181,7 +181,7 @@ test.describe('slice 2: stash → itinerary drag-drop', () => {
     await card.dispatchEvent('dragstart');
     await card.dispatchEvent('dragend');
 
-    const places = await placesCount(request, fx.tripId);
+    const places = await placesCount(page.request, fx.tripId);
     expect(places).toBe(fx.placeCount);
   });
 });
