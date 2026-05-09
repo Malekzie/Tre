@@ -51,18 +51,21 @@ function formatRelative(ts: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, t, onReact, onArchive, onUnarchive, onDelete, onPromote }: {
+interface DayLite { id: number; date: string; title: string | null; day_number?: number }
+
+function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, days, t, onReact, onArchive, onUnarchive, onDelete, onPromote }: {
   item: StashItem
   currentUserId: number
   canEdit: boolean
   isInItinerary: boolean
   placeName: string | null
+  days: DayLite[]
   t: (key: string) => string
   onReact: (emoji: string) => void
   onArchive: () => void
   onUnarchive: () => void
   onDelete: () => void
-  onPromote: (kind: 'place' | 'lodging' | 'note') => void
+  onPromote: (kind: 'place' | 'lodging' | 'note', dayId?: number) => void
 }) {
   const [promoteOpen, setPromoteOpen] = useState(false)
   const isPromoted = item.status === 'promoted'
@@ -147,7 +150,7 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, t, 
 
       {/* Itinerary indicator — only for promoted-as-place items */}
       {isPromoted && item.promoted_to === 'place' && (
-        <div style={{ padding: '0 8px 6px' }}>
+        <div style={{ padding: '0 8px 6px', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span style={{
             display: 'inline-flex', alignItems: 'center', gap: 4,
             padding: '2px 8px', borderRadius: 99,
@@ -157,8 +160,23 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, t, 
           }}>
             {isInItinerary
               ? `${t('collab.stash.addedToItinerary') || 'Added to itinerary'}${placeName ? ` · ${placeName}` : ''}`
-              : (t('collab.stash.inPlacesDragHint') || 'In places · drag to a day')}
+              : (t('collab.stash.inPlacesDragHint') || 'In places')}
           </span>
+          {canEdit && days.length > 0 && (
+            <button
+              onClick={() => setPromoteOpen(true)}
+              title={isInItinerary ? 'Add to another day' : 'Add to a day'}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 3, padding: '2px 7px', borderRadius: 99,
+                border: '1px solid var(--border-faint)', background: 'transparent',
+                cursor: 'pointer', fontSize: 10, fontWeight: 600, color: 'var(--text-secondary)',
+                fontFamily: 'inherit',
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-secondary)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+              <Plus size={10} strokeWidth={2.6} /> day
+            </button>
+          )}
         </div>
       )}
 
@@ -218,9 +236,13 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, t, 
             border: '1px solid var(--border-faint)', padding: 16, minWidth: 280,
             boxShadow: '0 20px 60px rgba(0,0,0,0.25)', fontFamily: FONT,
           }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Promote to…</div>
-            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 12 }}>Suggested kind: {item.kind || 'place'}</div>
-            {([
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+              {isPromoted ? 'Add to a day' : 'Promote to…'}
+            </div>
+            {!isPromoted && (
+              <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 12 }}>Suggested kind: {item.kind || 'place'}</div>
+            )}
+            {!isPromoted && ([
               { key: 'place', label: 'Place', icon: MapPin, hint: 'Add to place pool, unassigned' },
               { key: 'lodging', label: 'Lodging', icon: BedDouble, hint: 'Place tagged "Lodging"' },
               { key: 'note', label: 'Note', icon: StickyNote, hint: 'New collab note with this URL' },
@@ -247,8 +269,44 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, t, 
                 </button>
               )
             })}
+
+            {days.length > 0 && (
+              <>
+                {!isPromoted && <div style={{ height: 1, background: 'var(--border-faint)', margin: '10px -2px 8px' }} />}
+                {!isPromoted && (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 600 }}>
+                    Or add directly to a day
+                  </div>
+                )}
+                <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {days.map(day => {
+                    const label = day.title || `Day ${day.day_number ?? day.id}`
+                    const dateLabel = day.date ? new Date(day.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : ''
+                    return (
+                      <button key={day.id}
+                        onClick={() => { setPromoteOpen(false); onPromote('place', day.id) }}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 10px',
+                          borderRadius: 8, border: '1px solid var(--border-faint)', background: 'transparent',
+                          cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-secondary)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                        <MapPin size={14} color="var(--accent)" />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</div>
+                          {dateLabel && <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{dateLabel}</div>}
+                        </div>
+                        <Plus size={12} color="var(--text-faint)" />
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+
             <button onClick={() => setPromoteOpen(false)}
-              style={{ width: '100%', marginTop: 6, padding: '8px 10px', borderRadius: 99, border: 'none', background: 'var(--bg-secondary)', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 11, fontWeight: 600, fontFamily: 'inherit' }}>
+              style={{ width: '100%', marginTop: 10, padding: '8px 10px', borderRadius: 99, border: 'none', background: 'var(--bg-secondary)', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 11, fontWeight: 600, fontFamily: 'inherit' }}>
               Cancel
             </button>
           </div>
@@ -265,6 +323,8 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
   const trip = useTripStore(s => s.trip)
   const places = useTripStore(s => s.places)
   const assignments = useTripStore(s => s.assignments)
+  const days = useTripStore(s => s.days)
+  const tripActions = useTripStore.getState()
   const canEdit = can('collab_edit', trip)
   const toast = useToast()
 
@@ -365,16 +425,24 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
     try { await collabApi.deleteStashItem(tripId, id); setItems(prev => prev.filter(i => i.id !== id)) } catch { toast.error('Failed') }
   }, [tripId, toast])
 
-  const handlePromote = useCallback(async (id: number, kind: 'place' | 'lodging' | 'note') => {
+  const handlePromote = useCallback(async (id: number, kind: 'place' | 'lodging' | 'note', dayId?: number) => {
     try {
-      await collabApi.promoteStash(tripId, id, { kind })
-      const labels = { place: 'place', lodging: 'lodging', note: 'note' }
-      toast.success(`Promoted to ${labels[kind]}`)
+      const res = await collabApi.promoteStash(tripId, id, dayId ? { kind, dayId } : { kind })
+      if (dayId) {
+        const verb = res.reused
+          ? (t('collab.stash.toast.assignedToDay') || 'Added to day')
+          : (t('collab.stash.toast.newPlaceCreated') || 'Place created and added to day')
+        toast.success(verb)
+        tripActions.loadTrip(tripId).catch(() => { /* refresh is best-effort */ })
+      } else {
+        const labels = { place: 'place', lodging: 'lodging', note: 'note' }
+        toast.success(`Promoted to ${labels[kind]}`)
+      }
     } catch (err) {
       const e = err as { response?: { data?: { error?: string } } }
       toast.error(e?.response?.data?.error || 'Failed to promote')
     }
-  }, [tripId, toast])
+  }, [tripId, toast, t, tripActions])
 
   const filtered = items.filter(i => {
     if (filter === 'all') return true
@@ -485,12 +553,13 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
                 <StashCard item={item} currentUserId={currentUser.id} canEdit={canEdit}
                   isInItinerary={item.promoted_id != null && placesInItinerary.has(item.promoted_id)}
                   placeName={item.promoted_id != null ? placesById.get(item.promoted_id) ?? null : null}
+                  days={days}
                   t={t}
                   onReact={emoji => handleReact(item.id, emoji)}
                   onArchive={() => handleArchive(item.id, true)}
                   onUnarchive={() => handleArchive(item.id, false)}
                   onDelete={() => handleDelete(item.id)}
-                  onPromote={kind => handlePromote(item.id, kind)} />
+                  onPromote={(kind, dayId) => handlePromote(item.id, kind, dayId)} />
               </div>
             ))}
           </div>

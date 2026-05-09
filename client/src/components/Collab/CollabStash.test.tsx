@@ -1,4 +1,4 @@
-// FE-COMP-STASH-001 to FE-COMP-STASH-004
+// FE-COMP-STASH-001 to FE-COMP-STASH-005
 vi.mock('../../api/websocket', () => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -9,13 +9,28 @@ vi.mock('../../api/websocket', () => ({
   removeListener: vi.fn(),
 }));
 
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal() as any;
+  return {
+    ...actual,
+    collabApi: {
+      ...actual.collabApi,
+      promoteStash: vi.fn().mockResolvedValue({
+        item: {}, promoted_to: 'place', promoted_id: 99,
+        assignment: { id: 1, place_id: 99, day_id: 10 }, reused: false,
+      }),
+    },
+  };
+});
+
 import { render, screen, waitFor, fireEvent } from '../../../tests/helpers/render';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../tests/helpers/msw/server';
 import { useAuthStore } from '../../store/authStore';
 import { useTripStore } from '../../store/tripStore';
 import { resetAllStores, seedStore } from '../../../tests/helpers/store';
-import { buildUser, buildTrip, buildPlace, buildAssignment } from '../../../tests/helpers/factories';
+import { buildUser, buildTrip, buildPlace, buildAssignment, buildDay } from '../../../tests/helpers/factories';
+import { collabApi } from '../../api/client';
 import CollabStash from './CollabStash';
 
 const currentUser = buildUser({ id: 1, username: 'testuser' });
@@ -92,6 +107,22 @@ describe('CollabStash drag + indicator', () => {
     render(<CollabStash {...defaultProps} />);
     fireEvent.click(await screen.findByText(/^all$/i));
     await waitFor(() => expect(screen.getByText(/added to itinerary/i)).toBeInTheDocument());
+  });
+
+  it('FE-COMP-STASH-005: clicking a day in the promote popover calls promoteStash with that dayId', async () => {
+    seedStore(useTripStore, {
+      trip: buildTrip({ id: 1 }),
+      days: [buildDay({ id: 10, date: '2026-06-01', day_number: 1 })],
+    });
+    server.use(http.get('/api/trips/1/collab/stash', () => HttpResponse.json({ items: [openItem] })));
+
+    render(<CollabStash {...defaultProps} />);
+    fireEvent.click(await screen.findByTitle('Promote'));
+    fireEvent.click(await screen.findByText(/^Day 1$/));
+
+    await waitFor(() => {
+      expect(vi.mocked(collabApi.promoteStash)).toHaveBeenCalledWith(1, openItem.id, { kind: 'place', dayId: 10 });
+    });
   });
 
   it('FE-COMP-STASH-004: promoted item without any assignment shows "In places" hint', async () => {
