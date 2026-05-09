@@ -39,6 +39,16 @@ vi.mock('../../api/client', async (importOriginal) => {
       list: vi.fn().mockResolvedValue({ reservations: [] }),
       updatePositions: vi.fn().mockResolvedValue({}),
     },
+    collabApi: {
+      ...(actual.collabApi || {}),
+      promoteStash: vi.fn().mockResolvedValue({
+        item: { id: 7 },
+        promoted_to: 'place',
+        promoted_id: 99,
+        assignment: { id: 1, place_id: 99, day_id: 10 },
+        reused: false,
+      }),
+    },
   }
 })
 
@@ -760,6 +770,37 @@ describe('DayPlanSidebar', () => {
     fireEvent.dragEnd(draggable as Element)
     // After drag end, draggingId should be cleared (element opacity back to normal)
     expect(draggable).toBeTruthy()
+  })
+
+  // ── Drop on day header (stash) ─────────────────────────────────────────
+
+  it('FE-PLANNER-DAYPLAN-049b: dropping a stash card onto day header calls collabApi.promoteStash with dayId', async () => {
+    const { collabApi } = await import('../../api/client')
+    const day = buildDay({ id: 10, date: '2025-06-01', title: 'Day 1' })
+    render(<DayPlanSidebar {...makeDefaultProps({ days: [day] })} />)
+    ;(window as any).__dragData = { kind: 'stash', stashId: 7, title: 'Hotel X', linkUrl: 'https://hotel.example' }
+    const dayHeader = screen.getByText('Day 1').closest('[style*="cursor: pointer"]')
+    fireEvent.drop(dayHeader as Element, { dataTransfer: { getData: vi.fn().mockReturnValue('') } })
+    await waitFor(() => {
+      expect((collabApi as any).promoteStash).toHaveBeenCalledWith(1, 7, { kind: 'place', dayId: 10 })
+    })
+    expect((window as any).__dragData).toBeNull()
+  })
+
+  it('FE-PLANNER-DAYPLAN-049c: dropping a stash card whose place is already promoted still calls promoteStash (server reuses)', async () => {
+    const { collabApi } = await import('../../api/client')
+    ;(collabApi as any).promoteStash.mockResolvedValueOnce({
+      item: { id: 7 }, promoted_to: 'place', promoted_id: 42,
+      assignment: { id: 5, place_id: 42, day_id: 10 }, reused: true,
+    })
+    const day = buildDay({ id: 10, date: '2025-06-01', title: 'Day 1' })
+    render(<DayPlanSidebar {...makeDefaultProps({ days: [day] })} />)
+    ;(window as any).__dragData = { kind: 'stash', stashId: 7, promotedPlaceId: 42, title: 'X', linkUrl: 'https://x' }
+    const dayHeader = screen.getByText('Day 1').closest('[style*="cursor: pointer"]')
+    fireEvent.drop(dayHeader as Element, { dataTransfer: { getData: vi.fn().mockReturnValue('') } })
+    await waitFor(() => {
+      expect((collabApi as any).promoteStash).toHaveBeenCalledWith(1, 7, { kind: 'place', dayId: 10 })
+    })
   })
 
   // ── Drop on day header (placeId) ───────────────────────────────────────
