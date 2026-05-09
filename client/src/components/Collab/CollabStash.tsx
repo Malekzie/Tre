@@ -51,12 +51,13 @@ function formatRelative(ts: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, onReact, onArchive, onUnarchive, onDelete, onPromote }: {
+function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, t, onReact, onArchive, onUnarchive, onDelete, onPromote }: {
   item: StashItem
   currentUserId: number
   canEdit: boolean
   isInItinerary: boolean
   placeName: string | null
+  t: (key: string) => string
   onReact: (emoji: string) => void
   onArchive: () => void
   onUnarchive: () => void
@@ -155,8 +156,8 @@ function StashCard({ item, currentUserId, canEdit, isInItinerary, placeName, onR
             color: isInItinerary ? 'rgb(5,150,105)' : 'var(--text-muted)',
           }}>
             {isInItinerary
-              ? `Added to itinerary${placeName ? ` · ${placeName}` : ''}`
-              : 'In places · drag to a day'}
+              ? `${t('collab.stash.addedToItinerary') || 'Added to itinerary'}${placeName ? ` · ${placeName}` : ''}`
+              : (t('collab.stash.inPlacesDragHint') || 'In places · drag to a day')}
           </span>
         </div>
       )}
@@ -484,6 +485,7 @@ export default function CollabStash({ tripId, currentUser }: CollabStashProps) {
                 <StashCard item={item} currentUserId={currentUser.id} canEdit={canEdit}
                   isInItinerary={item.promoted_id != null && placesInItinerary.has(item.promoted_id)}
                   placeName={item.promoted_id != null ? placesById.get(item.promoted_id) ?? null : null}
+                  t={t}
                   onReact={emoji => handleReact(item.id, emoji)}
                   onArchive={() => handleArchive(item.id, true)}
                   onUnarchive={() => handleArchive(item.id, false)}
