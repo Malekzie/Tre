@@ -1,5 +1,17 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion */
-interface DragDataPayload { placeId?: string; assignmentId?: string; noteId?: string; reservationId?: string; fromDayId?: string; phase?: 'single' | 'start' | 'middle' | 'end' }
+interface DragDataPayload {
+  placeId?: string
+  assignmentId?: string
+  noteId?: string
+  reservationId?: string
+  fromDayId?: string
+  phase?: 'single' | 'start' | 'middle' | 'end'
+  kind?: 'stash'
+  stashId?: number | string
+  title?: string
+  linkUrl?: string
+  promotedPlaceId?: number | null
+}
 declare global { interface Window { __dragData: DragDataPayload | null } }
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
@@ -7,7 +19,7 @@ import ReactDOM from 'react-dom'
 import { ChevronDown, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, Navigation, RotateCcw, ExternalLink, Clock, Pencil, GripVertical, Ticket, Plus, FileText, Check, Trash2, Info, MapPin, Star, Heart, Camera, Lightbulb, Flag, Bookmark, Train, Bus, Plane, Car, Ship, Coffee, ShoppingBag, AlertTriangle, FileDown, Lock, Hotel, Utensils, Users, Undo2, X, Route as RouteIcon } from 'lucide-react'
 
 const RES_ICONS = { flight: Plane, hotel: Hotel, restaurant: Utensils, train: Train, car: Car, cruise: Ship, event: Ticket, tour: Users, other: FileText }
-import { assignmentsApi, reservationsApi } from '../../api/client'
+import { assignmentsApi, reservationsApi, collabApi } from '../../api/client'
 import { downloadTripPDF } from '../PDF/TripPDF'
 import { calculateRoute, generateGoogleMapsUrl, optimizeRoute } from '../Map/RouteCalculator'
 import PlaceAvatar from '../shared/PlaceAvatar'
@@ -902,6 +914,26 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar({
     e.preventDefault()
     e.stopPropagation()
     setDragOverDayId(null)
+
+    const drag = window.__dragData
+    if (drag && drag.kind === 'stash' && drag.stashId != null) {
+      window.__dragData = null
+      collabApi.promoteStash(tripId, Number(drag.stashId), { kind: 'place', dayId: Number(dayId) })
+        .then(res => {
+          const verb = res.reused
+            ? (t('collab.stash.toast.assignedToDay') || 'Added to day')
+            : (t('collab.stash.toast.newPlaceCreated') || 'Place created and added to day')
+          toast.success(verb)
+          tripActions.loadTrip(tripId).catch(() => { /* refresh is best-effort */ })
+        })
+        .catch((err: unknown) => {
+          const e2 = err as { response?: { data?: { error?: string } } }
+          toast.error(e2?.response?.data?.error || (err instanceof Error ? err.message : t('common.unknownError')))
+        })
+      setDraggingId(null); setDropTargetKey(null); dragDataRef.current = null
+      return
+    }
+
     const { placeId, assignmentId, noteId, reservationId: fromReservationId, fromDayId, phase } = getDragData(e)
     if (fromReservationId && fromDayId !== dayId) {
       const r = reservations.find(x => x.id === Number(fromReservationId))
